@@ -60,6 +60,7 @@ from .const import (
     CONF_WRITE_ALLOW_DELETE,
     CONF_WRITE_ALLOW_TEMPLATES,
     CONF_WRITE_SUBJECTS,
+    CONF_WRITE_YAML_PATHS,
 )
 from .policy.limits import MIN_WITHHELD_TEXT_LENGTH
 from .policy.settings import (
@@ -77,6 +78,7 @@ from .policy.writes import (
     WRITE_SUBJECTS,
     service_entry_possible,
 )
+from .policy.yaml_paths import DEFAULT_YAML_PATHS, yaml_path_entry_possible
 from .tools import TOOL_CLASSES
 from .tools.catalog import WRITE_TOOL_CLASSES
 from .tools.passthrough import async_offered_elsewhere
@@ -324,12 +326,25 @@ class LlmAdminToolsOptionsFlow(OptionsFlowWithReload):
         """Choose what clients can change; nothing can be until the owner chooses."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            if all(
+            user_input = {
+                **user_input,
+                CONF_WRITE_YAML_PATHS: [
+                    entry.strip()
+                    for entry in user_input.get(CONF_WRITE_YAML_PATHS, [])
+                    if entry.strip()
+                ],
+            }
+            if not all(
                 service_entry_possible(entry.strip().lower())
                 for entry in user_input[CONF_ALLOWED_SERVICES]
             ):
+                errors[CONF_ALLOWED_SERVICES] = "service_not_possible"
+            if not all(
+                map(yaml_path_entry_possible, user_input[CONF_WRITE_YAML_PATHS])
+            ):
+                errors[CONF_WRITE_YAML_PATHS] = "yaml_path_not_possible"
+            if not errors:
                 return self._async_save(user_input)
-            errors[CONF_ALLOWED_SERVICES] = "service_not_possible"
 
         schema = {
             _list_field(CONF_WRITE_SUBJECTS): SelectSelector(
@@ -362,6 +377,7 @@ class LlmAdminToolsOptionsFlow(OptionsFlowWithReload):
                     mode=SelectSelectorMode.DROPDOWN,
                 )
             ),
+            _list_field(CONF_WRITE_YAML_PATHS): _TEXT_LIST,
             _list_field(CONF_PROTECTED_DOMAINS): SelectSelector(
                 SelectSelectorConfig(
                     options=sorted(
@@ -390,7 +406,13 @@ class LlmAdminToolsOptionsFlow(OptionsFlowWithReload):
                 )
             ),
         }
-        return self._async_show_step("writes", schema, user_input, errors)
+        # Until the owner saves this step, the usual files are suggested. A default in
+        # the schema instead would come back each time the owner cleared the field.
+        values = user_input or {
+            CONF_WRITE_YAML_PATHS: list(DEFAULT_YAML_PATHS),
+            **self.config_entry.options,
+        }
+        return self._async_show_step("writes", schema, values, errors)
 
     async def async_step_other_tools(
         self, user_input: dict[str, Any] | None = None

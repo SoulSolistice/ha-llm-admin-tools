@@ -4,6 +4,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 
 from .actions.definitions import DefinitionEditor
+from .actions.yaml_files import YamlFileEditor
 from .audit import AuditLog
 from .const import DOMAIN
 from .journal import WriteJournal
@@ -45,6 +46,7 @@ async def async_setup_entry(
         writes=WritePolicy(hass, exposure, WriteSettings.from_options(entry.options)),
         journal=journal,
         definitions=DefinitionEditor(hass),
+        yaml_files=YamlFileEditor(hass),
         passthrough=PassthroughSettings.from_options(entry.options),
     )
     entry.async_on_unload(async_register_llm_api(hass, entry.runtime_data))

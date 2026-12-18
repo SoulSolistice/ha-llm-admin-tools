@@ -30,6 +30,7 @@ from .write_registries import (
     WriteRegistryItemTool,
 )
 from .write_services import CallServiceTool
+from .yaml_files import ReadYamlFileTool, WriteYamlFileTool
 
 
 @dataclass(slots=True, frozen=True)
@@ -95,6 +96,11 @@ _TASKS = (
             ManageConfigEntryTool,
         ),
         "Use dry_run first: it says what would happen, and what a removal affects.",
+    ),
+    _Task(
+        "Edit a YAML file, such as a package, templates.yaml or a blueprint",
+        (ReadYamlFileTool, WriteYamlFileTool),
+        "Read the file first, and write it back whole. Use dry_run first.",
     ),
 )
 _SPOOK_TASK = _Task(

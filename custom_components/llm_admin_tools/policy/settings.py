@@ -33,8 +33,10 @@ from ..const import (
     CONF_WRITE_ALLOW_DELETE,
     CONF_WRITE_ALLOW_TEMPLATES,
     CONF_WRITE_SUBJECTS,
+    CONF_WRITE_YAML_PATHS,
 )
 from .limits import MIN_WITHHELD_TEXT_LENGTH
+from .yaml_paths import DEFAULT_YAML_PATHS, normalize_yaml_path
 
 DEFAULT_REDACT_LOCATION = True
 DEFAULT_REDACT_NETWORK = False
@@ -112,6 +114,9 @@ class WriteSettings:
     allow_custom_cards: bool = False
     # A domain such as light, or one service such as light.turn_on.
     allowed_services: frozenset[str] = frozenset()
+    # Files, and folders ending in /, relative to the configuration. They only count
+    # once YAML files are among the subjects.
+    yaml_paths: frozenset[str] = frozenset(DEFAULT_YAML_PATHS)
 
     protected_areas: frozenset[str] = frozenset()
     protected_domains: frozenset[str] = frozenset()
@@ -134,6 +139,11 @@ class WriteSettings:
             allowed_services=frozenset(
                 entry.strip().lower()
                 for entry in options.get(CONF_ALLOWED_SERVICES, ())
+            ),
+            yaml_paths=frozenset(
+                normalize_yaml_path(entry)
+                for entry in options.get(CONF_WRITE_YAML_PATHS, DEFAULT_YAML_PATHS)
+                if entry.strip()
             ),
             protected_areas=texts(CONF_PROTECTED_AREAS),
             protected_domains=texts(CONF_PROTECTED_DOMAINS),

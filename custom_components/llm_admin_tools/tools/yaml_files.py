@@ -1,0 +1,222 @@
+"""Tools that read and change the YAML files the owner lists."""
+
+from collections.abc import Mapping
+from typing import Any, override
+
+import probatio
+
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import llm
+
+from ..actions.yaml_files import YamlFileEditor
+from ..errors import invalid_input, read_failed
+from ..policy.limits import MAX_YAML_FILE_CHARACTERS, MAX_YAML_FILES_LISTED
+from ..policy.writes import WritePolicy
+from ..policy.yaml_files import (
+    YamlRole,
+    check_yaml_change,
+    load_tagged,
+    reload_domains_of,
+)
+from ..policy.yaml_paths import (
+    CONFIGURATION_FILE,
+    normalize_yaml_path,
+    resolve_yaml_path,
+)
+from .base import ReadOnlyTool
+from .params import DATA_NOTICE, TEXT, paginate, paging
+from .write_base import WRITE_PARAMS, WritePlan, WriteTool
+
+YAML_SUBJECT = "yaml_files"
+_UNKNOWN_ENTITIES = (
+    "These entities do not exist yet, so it does nothing with them until they do: "
+    "{entities}. Check for a typo."
+)
+_NOTHING_LOADED_CHANGES = (
+    "Nothing Home Assistant loads changes, only comments or layout, so nothing is "
+    "reloaded."
+)
+_CHECKED_WHEN_MADE = (
+    "Home Assistant checks the whole configuration only when the change is made. If "
+    "that finds a new problem, the file is put back and the change fails."
+)
+
+
+def _require_unrestricted(policy: WritePolicy) -> None:
+    """Raise while anything is hidden or protected.
+
+    A file can set up anything, name anything and remove anything, and what it then
+    does is only known once Home Assistant has loaded it.
+    """
+    if policy.restricted:
+        raise invalid_input("yaml_files_restricted")
+
+
+def _role_text(role: YamlRole | None) -> str | None:
+    """Return what a file is loaded as, in words."""
+    return role.description if role is not None else None
+
+
+class ReadYamlFileTool(ReadOnlyTool):
+    """List the YAML files a client may edit, or read one."""
+
+    name = "read_yaml_file"
+    title = "Read a YAML file"
+    description = (
+        "Without path, list the YAML files you may edit, with what Home Assistant "
+        "loads each as. With path, return the text of one, comments and all, to "
+        "change with write_yaml_file. Only files the owner listed can be read. "
+        "loaded_as null means configuration.yaml does not load it. Text shown as "
+        "**REDACTED** is withheld, and a file holding it cannot be written back. "
+        f"{DATA_NOTICE}"
+    )
+    subjects = (YAML_SUBJECT,)
+    parameters = probatio.Schema(
+        {
+            probatio.Optional(
+                "path",
+                description="The file, relative to the configuration folder, such "
+                "as packages/heating.yaml.",
+            ): TEXT,
+            **paging(MAX_YAML_FILES_LISTED),
+        }
+    )
+
+    @property
+    def _editor(self) -> YamlFileEditor:
+        return self._runtime.yaml_files
+
+    @override
+    async def async_read(
+        self, hass: HomeAssistant, args: Mapping[str, Any]
+    ) -> Mapping[str, Any]:
+        """Return the files, or one file."""
+        policy = self._runtime.writes
+        policy.require_subject(YAML_SUBJECT)
+        _require_unrestricted(policy)
+        roles = await self._editor.async_roles()
+        listed = policy.settings.yaml_paths
+        if "path" not in args:
+            files = await self._editor.async_list(listed)
+            return {
+                "listed_by_owner": sorted(listed),
+                **paginate(
+                    [
+                        {"path": path, "loaded_as": _role_text(roles.role_of(path))}
+                        for path in files
+                    ],
+                    args,
+                ),
+            }
+
+        relative = normalize_yaml_path(args["path"])
+        full = resolve_yaml_path(hass.config.config_dir, listed, relative)
+        text = await self._editor.async_read(full)
+        if text is None:
+            raise invalid_input("yaml_file_not_found", path=relative)
+        if len(text) > MAX_YAML_FILE_CHARACTERS:
+            raise read_failed(
+                "yaml_file_too_large", limit=str(MAX_YAML_FILE_CHARACTERS)
+            )
+        return {
+            "path": relative,
+            "loaded_as": _role_text(roles.role_of(relative)),
+            "content": text,
+        }
+
+
+class WriteYamlFileTool(WriteTool):
+    """Create, replace or delete a YAML file the owner lists."""
+
+    name = "write_yaml_file"
+    title = "Write a YAML file"
+    description = (
+        "Create, replace or delete a YAML file the owner listed, such as a package, "
+        "templates.yaml or a blueprint. content is the whole file as text, comments "
+        "and all: read it with read_yaml_file first. What changes may only set up "
+        "what the owner lets you change elsewhere: automations, scripts, scenes, and "
+        "as helpers template, group, input_* and similar, each checked like "
+        "write_definition checks them. Other domains, and other platforms than "
+        "template, group and the like, may stay as they are but not change. A tag "
+        "such as !secret or !include may only stay where it is; a blueprint may use "
+        "!input. Using a blueprint is refused. Home Assistant checks the whole "
+        "configuration before what changed is reloaded, and the file goes back if a "
+        "new problem shows. A file must be loaded from configuration.yaml, or be a "
+        "blueprint. Refused while anything is hidden or protected."
+    )
+    subjects = (YAML_SUBJECT,)
+    parameters = probatio.Schema(
+        {
+            probatio.Required(
+                "path",
+                description="The file, relative to the configuration folder.",
+            ): TEXT,
+            probatio.Required("operation", description="What to do."): probatio.In(
+                ("create", "update", "delete")
+            ),
+            probatio.Optional(
+                "content", description="The whole file. Required unless deleting."
+            ): probatio.All(str, probatio.Length(max=MAX_YAML_FILE_CHARACTERS)),
+            **WRITE_PARAMS,
+        }
+    )
+
+    @override
+    async def async_plan(
+        self, hass: HomeAssistant, args: Mapping[str, Any], llm_context: llm.LLMContext
+    ) -> WritePlan:
+        """Check that the file may be changed, and that what changes is allowed."""
+        operation: str = args["operation"]
+        _require_unrestricted(self.writes)
+        editor: YamlFileEditor = self._runtime.yaml_files
+        relative = normalize_yaml_path(args["path"])
+        full = resolve_yaml_path(
+            hass.config.config_dir, self.writes.settings.yaml_paths, relative
+        )
+        role = (await editor.async_roles()).role_of(relative)
+        if role is None:
+            raise invalid_input("yaml_file_not_loaded", path=relative)
+
+        before_text = await editor.async_read(full)
+        if operation == "create" and before_text is not None:
+            raise invalid_input("yaml_file_exists", path=relative)
+        if operation != "create" and before_text is None:
+            raise invalid_input("yaml_file_not_found", path=relative)
+        if operation == "delete" and relative == CONFIGURATION_FILE:
+            raise invalid_input("yaml_file_kept", path=relative)
+        text: str | None = None
+        if operation != "delete":
+            if "content" not in args:
+                raise invalid_input("yaml_content_required")
+            text = args["content"]
+
+        try:
+            before = load_tagged(before_text) if before_text else None
+        except HomeAssistantError:
+            # What is there cannot be read, so all of what is written is new.
+            before = None
+        after = load_tagged(text) if text else None
+        changed, unknown = check_yaml_change(self.writes, role, before, after)
+        reload_domains = reload_domains_of(role, before, after, changed)
+
+        warnings = []
+        if unknown:
+            warnings.append(_UNKNOWN_ENTITIES.format(entities=", ".join(unknown)))
+        if not changed:
+            warnings.append(_NOTHING_LOADED_CHANGES)
+        if args["dry_run"]:
+            warnings.append(_CHECKED_WHEN_MADE)
+
+        context = llm_context.context
+
+        async def async_apply() -> dict[str, Any]:
+            outcome = await editor.async_replace(full, text, reload_domains, context)
+            return {"path": relative, "changed_domains": changed, **outcome}
+
+        return WritePlan(
+            summary=f"{operation} YAML file {relative}",
+            before=before_text,
+            apply=async_apply,
+            warnings=tuple(warnings),
+        )

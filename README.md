@@ -209,10 +209,11 @@ Under **Changes**. Nothing can be changed until you choose something here.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| What can be changed | Nothing | Services, automations, scripts, scenes, entities, devices, areas, floors, labels, categories, helpers, persons, dashboards, integration entries. Each adds tools for clients. |
+| What can be changed | Nothing | Services, automations, scripts, scenes, entities, devices, areas, floors, labels, categories, helpers, persons, dashboards, integration entries, YAML files. Each adds tools for clients. |
 | Allow deleting | Off | Without this, deleting is refused everywhere. |
 | Allow templates | Off | See [templates](#templates). |
 | Allow custom cards on dashboards | Off | See [dashboards](#dashboards). |
+| YAML files a client may edit | The usual files | Only counts once YAML files are allowed above. See [YAML files](#yaml-files). |
 | Allowed services | None | `light` allows all services of the domain, `light.turn_on` only that one. `*` allows every domain's services, but still not `homeassistant`, `hassio` or those that are never allowed. |
 | Protect domains, entities, areas, labels, integrations | None | A client can see these and what is in them, but not change them. |
 
@@ -267,9 +268,9 @@ Anything on a dashboard of a type that starts with `custom:` is refused unless y
 
 ### Templates
 
-Templates in anything a client writes (automations, scripts, scenes and dashboards) are
-refused unless you turn on **Allow templates**. While anything is hidden they stay refused,
-regardless of this setting.
+Templates in anything a client writes (automations, scripts, scenes, dashboards and YAML
+files) are refused unless you turn on **Allow templates**. While anything is hidden they stay
+refused, regardless of this setting.
 
 > [!WARNING]
 > **Turning this on gives up redaction for anything a client sets out to read.** A template
@@ -283,6 +284,50 @@ regardless of this setting.
 > Many useful automations need templates, so this can be worth it. If so, turn it on for the
 > job at hand and off again afterwards. Turning it off does not affect what was written
 > while it was on: those definitions keep running, and their traces stay readable.
+
+### YAML files
+
+With **YAML files** selected under what can be changed, a client can read and write the YAML
+files you list: `read_yaml_file` lists and reads them, comments and all, and
+`write_yaml_file` writes one back whole. The list starts with the usual files:
+`configuration.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`, `templates.yaml`,
+`template.yaml`, `sensors.yaml`, `binary_sensors.yaml`, `groups.yaml`, `packages/` and
+`blueprints/`. Remove what you do not want. A path ending in `/` covers the folder and
+everything in it. `secrets.yaml`, hidden folders such as `.storage`, and `custom_components`,
+`esphome`, `www`, `python_scripts` and the like can never be listed, and a link that leads
+there, or out of the configuration folder, is refused too.
+
+What a client writes in a file is held to the same choices as everything else:
+
+- **Only what changes is checked.** A domain, tag or comment you wrote and the client leaves
+  as it is may stay, even when the client could not have written it, such as `http:` or
+  `homeassistant:`.
+- **What changes must be something the client may change elsewhere**: automations, scripts
+  and scenes as far as those are selected, and with Helpers `template`, `group`, `counter`,
+  `input_*`, `schedule`, `timer` and `utility_meter`. Under `sensor`, `binary_sensor` and the
+  like only platforms such as `template`, `group`, `min_max`, `statistics` or `trend`; not
+  those that reach outside, run commands or hold credentials. A key such as
+  `automation manual:` counts as its domain.
+- **Each part is checked like `write_definition` checks a definition**: allowed services
+  only, every entity it acts on, and templates only if allowed.
+- **A tag such as `!secret`, `!include` or `!env_var` may only stay where it is.** What it
+  pulls in is not checked, so `state: !secret password` would show a secret. A blueprint may
+  use `!input`.
+- **A file must be one that `configuration.yaml` loads**, through `!include`, an
+  `!include_dir_*` folder or your packages, or a blueprint. A client cannot add an include.
+- **Home Assistant checks the whole configuration** before anything is reloaded, as Check
+  configuration does. If that finds a problem that was not there before, or reloading fails,
+  the file is put back and the client gets the error. What cannot be reloaded is named as
+  needing a restart.
+- **Using a blueprint stays refused** for a client, as with `write_definition`. A client can
+  write one for you to use.
+- **YAML files are refused while anything is hidden or protected**, because a file can set
+  up, name and remove anything.
+
+> [!WARNING]
+> A file is written as a whole. A client that misreads it can drop what you wrote, as long
+> as what it drops is something it may change. Keep your configuration in version control
+> or a backup, and use **Recent activity** to see what was written.
 
 ### What every change goes through
 
@@ -316,10 +361,9 @@ their schema, permission checks and logic. The list of commands that can be run 
   individually;
 - anything that changes this integration, the MCP server or the Model Context Protocol
   integration, including their entries;
-- users, authentication and tokens, `secrets.yaml` and other files, and dashboard resources,
-  because those load code;
-- setting up integrations, because that can involve entering credentials, and editing
-  `configuration.yaml`.
+- users, authentication and tokens, `secrets.yaml`, every file but the [YAML files](#yaml-files)
+  you list, and dashboard resources, because those load code;
+- setting up integrations, because that can involve entering credentials.
 
 ### How a call is held to this
 
@@ -603,9 +647,9 @@ administrator, and an administrator can do all of the above.
   change it permits, such as an entity moving to another device, goes unnoticed.
 - Automation, script and scene files are changed the same way the UI changes them, but Home
   Assistant's own lock on those files is not accessible, so saving in the UI at the same
-  moment could lose one of the two edits. Definitions in YAML outside those files cannot be
-  changed. A definition is written before it is reloaded: if the reload fails, the file
-  keeps the change and the client gets the error.
+  moment could lose one of the two edits. Definitions in YAML outside those files can only be
+  changed through [YAML files](#yaml-files). A definition is written before it is reloaded:
+  if the reload fails, the file keeps the change and the client gets the error.
 
 ### Reports are hints
 
@@ -680,6 +724,8 @@ classes, and to the data that helpers, scenes and dashboards store. See
 | `write_computed_helper` | Create, change or delete a helper computed from other entities | Helpers |
 | `write_dashboard` | Change what is on a dashboard, or the dashboard itself | Dashboards |
 | `manage_config_entry` | Reload, enable, disable, rename or delete an integration entry | Integration entries |
+| `read_yaml_file` | Only reads: list the YAML files a client may edit, or read one | YAML files |
+| `write_yaml_file` | Create, replace or delete a listed YAML file, such as a package or a blueprint | YAML files |
 
 </details>
 

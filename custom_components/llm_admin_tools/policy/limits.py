@@ -68,5 +68,11 @@ MAX_HEALTH_ITEMS = 10
 MAX_HEALTH_EXAMPLES = 3
 MAX_HEALTH_TEXT_CHARACTERS = 300
 
+# Below what redaction checks whole, so that a file a client reads is never withheld.
+MAX_YAML_FILE_CHARACTERS = 90_000
+MAX_YAML_FILES_LISTED = 500
+# What a failed configuration check quotes; it can find far more after one mistake.
+MAX_YAML_CHECK_ERRORS = 5
+
 # Above this, a service is described without the options of its fields.
 MAX_SERVICE_DESCRIPTION_CHARACTERS = 4000

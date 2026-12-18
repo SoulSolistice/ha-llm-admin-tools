@@ -184,7 +184,10 @@ class GetCapabilitiesTool(BaseTool):
                 ],
             },
             "writes": write_capabilities(
-                policy.settings, write_tools, templates_allowed=policy.templates_allowed
+                policy.settings,
+                write_tools,
+                templates_allowed=policy.templates_allowed,
+                restricted=policy.restricted,
             ),
             "scope": scope_restrictions(settings),
             "withheld_values": withheld_values(settings),

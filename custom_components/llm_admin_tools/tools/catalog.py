@@ -31,6 +31,7 @@ from .write_registries import (
     WriteRegistryItemTool,
 )
 from .write_services import CallServiceTool
+from .yaml_files import ReadYamlFileTool, WriteYamlFileTool
 
 READ_TOOL_CLASSES: tuple[type[BaseTool], ...] = (
     GetSystemInfoTool,
@@ -68,10 +69,14 @@ WRITE_TOOL_CLASSES: tuple[type[WriteTool], ...] = (
     WriteComputedHelperTool,
     WriteDashboardTool,
     ManageConfigEntryTool,
+    WriteYamlFileTool,
 )
 
 # Offered once the owner allows one of their subjects, and never otherwise.
-TOOL_CLASSES_FOR_CHANGES: tuple[type[WriteTool] | type[FindServicesTool], ...] = (
+TOOL_CLASSES_FOR_CHANGES: tuple[
+    type[WriteTool] | type[FindServicesTool] | type[ReadYamlFileTool], ...
+] = (
     *WRITE_TOOL_CLASSES,
     FindServicesTool,
+    ReadYamlFileTool,
 )

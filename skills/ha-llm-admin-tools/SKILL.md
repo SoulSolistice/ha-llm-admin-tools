@@ -75,3 +75,7 @@ hidden or protected, say so openly. Do not quietly carry on, or use what you saw
   write one to read something that is withheld.
 - A dashboard cannot hold anything of a type that starts with `custom:` unless
   `writes.custom_cards_allowed` is true.
+- YAML files can only be changed when `writes.yaml_files.available` is true. Read a file with
+  `read_yaml_file` first and write it back whole with `write_yaml_file`, changing only what
+  was asked and keeping every comment and tag such as `!secret` or `!include` where it is.
+  Prefer a dedicated tool such as `write_definition` when one fits.

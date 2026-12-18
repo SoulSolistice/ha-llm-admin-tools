@@ -30,6 +30,7 @@ WRITE_SUBJECTS = (
     "persons",
     "dashboards",
     "config_entries",
+    "yaml_files",
 )
 
 # Whatever the settings say: these run arbitrary code, stop the system, or would let a
@@ -63,7 +64,7 @@ NEVER_CONFIG_ENTRY_DOMAINS = frozenset({"llm_admin_tools", "mcp", "mcp_server"})
 _SCRIPT_DOMAIN_SERVICES = frozenset({"reload", "toggle", "turn_off", "turn_on"})
 NEVER_TOUCHED = (
     "users, authentication and tokens",
-    "secrets.yaml and other files",
+    "secrets.yaml, and every file but the YAML files the owner lists",
     "dashboard resources, as they load code",
     "the settings of this integration and of the MCP server",
 )

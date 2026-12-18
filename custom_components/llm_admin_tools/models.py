@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from homeassistant.config_entries import ConfigEntry
 
 from .actions.definitions import DefinitionEditor
+from .actions.yaml_files import YamlFileEditor
 from .audit import AuditLog
 from .journal import WriteJournal
 from .policy.exposure import ExposurePolicy
@@ -25,6 +26,7 @@ class RuntimeData:
     writes: WritePolicy
     journal: WriteJournal
     definitions: DefinitionEditor
+    yaml_files: YamlFileEditor
     passthrough: PassthroughSettings
 
 

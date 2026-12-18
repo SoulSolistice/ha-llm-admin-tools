@@ -114,8 +114,34 @@ _SERVICES_ALLOWED = (
 )
 
 
+_YAML_FILES_NOTE = (
+    "read_yaml_file lists and reads them, write_yaml_file writes one whole. What "
+    "changes is held to the subjects and services above, a tag such as !secret may "
+    "only stay where it is, and Home Assistant checks the configuration before "
+    "anything is reloaded."
+)
+
+
+def _yaml_files(settings: WriteSettings, *, restricted: bool) -> dict[str, Any]:
+    """Return which YAML files may be edited, and whether that works now."""
+    return {
+        "paths": sorted(settings.yaml_paths),
+        "available": not restricted,
+        "note": (
+            "Refused while anything is hidden or protected: a file can set up and "
+            "name anything."
+            if restricted
+            else _YAML_FILES_NOTE
+        ),
+    }
+
+
 def write_capabilities(
-    settings: WriteSettings, tools: list[str], *, templates_allowed: bool
+    settings: WriteSettings,
+    tools: list[str],
+    *,
+    templates_allowed: bool,
+    restricted: bool = False,
 ) -> dict[str, Any]:
     """Return what can be changed, with which kinds of things are protected only."""
     if not settings.subjects:
@@ -137,6 +163,11 @@ def write_capabilities(
         "delete_allowed": settings.allow_delete,
         "templates_allowed": templates_allowed,
         "custom_cards_allowed": settings.allow_custom_cards,
+        **(
+            {"yaml_files": _yaml_files(settings, restricted=restricted)}
+            if "yaml_files" in settings.subjects
+            else {}
+        ),
         "allowed_services": sorted(settings.allowed_services),
         "allowed_services_mean": (
             _SERVICES_ALLOWED if settings.allowed_services else NO_SERVICES_ALLOWED
