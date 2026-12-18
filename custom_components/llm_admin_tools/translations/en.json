@@ -263,6 +263,9 @@
     "yaml_invalid": {
       "message": "The content is not valid YAML: {problem}."
     },
+    "yaml_alias_refused": {
+      "message": "The alias {alias} on line {line} is refused in what a client writes. Write out what its anchor holds instead."
+    },
     "yaml_shape": {
       "message": "The content does not fit what the file is: {role}."
     },

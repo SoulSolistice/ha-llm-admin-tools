@@ -321,11 +321,14 @@ What a client writes in a file is held to the same choices as everything else:
 - **A picture**, under `picture` or `entity_picture`, must be within Home Assistant, such as
   `/local/name.jpg`, and cannot be a template, as with dashboards.
 - **A file must be one that `configuration.yaml` loads**, through `!include`, an
-  `!include_dir_*` folder or your packages, or a blueprint. A client cannot add an include.
+  `!include_dir_*` folder or your packages, or a blueprint. Packages may be a folder, one
+  file, or named one by one, as in `heating: !include packages/heating.yaml`. A package
+  named from an `!include_dir_named` folder is not recognized. A client cannot add an
+  include.
 - **Home Assistant checks the whole configuration** before anything is reloaded, as Check
   configuration does. If that finds a problem that was not there before, or reloading fails,
   or anything else stops the change, the file is put back and the client gets the error.
-  What cannot be reloaded is named as needing a restart.
+  `dry_run` already says which domains change, which are reloaded, and which need a restart.
 - **A change is only made to the files as they were checked.** If the file or
   `configuration.yaml` changed meanwhile, nothing is written and the client has to read the
   file again. Writing a YAML file and `write_definition` take turns.

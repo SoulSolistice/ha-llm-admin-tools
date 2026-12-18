@@ -410,14 +410,24 @@ async def test_names_of_triggers_and_services_are_not_entities(
             },
         ),
         _automation("older", {"trigger": [{"entity_id": "light.gone"}]}),
-        _automation("older_action", {"action": ["sensor.gone"]}),
+        _automation("older_action", {"action": [{"entity_id": "sensor.gone"}]}),
         _automation("elsewhere", {"value": "light.turned_on"}),
+        # An event, as a timer fires when it finishes.
+        _automation(
+            "events",
+            {
+                "event_type": "light.finished",
+                "more": {"event_type": ["light.started", "light.ended"]},
+                "templated": {"event_type": "{{ 'x' }} light.made_up"},
+            },
+        ),
     )
     data = (await call_tool("find_references")).data
     assert {row["id"]: row["missing"] for row in data["items"]} == {
         "automation.older": ["light.gone"],
         "automation.older_action": ["sensor.gone"],
         "automation.elsewhere": ["light.turned_on"],
+        "automation.events": ["light.made_up"],
     }
 
 

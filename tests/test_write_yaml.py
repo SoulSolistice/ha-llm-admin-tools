@@ -199,6 +199,11 @@ async def test_package_change_is_checked_written_and_loaded(
     )
     assert dry.data["dry_run"] is True
     assert dry.data["before"] == _PACKAGE
+    assert dry.data["affects"] == {
+        "changed_domains": ["input_boolean"],
+        "reloaded": ["input_boolean"],
+        "restart_needed": [],
+    }
     assert (use_temp_config / "packages" / "heating.yaml").read_text() == _PACKAGE
 
     done = await _write(call_tool, "packages/heating.yaml", content=content)
@@ -587,12 +592,32 @@ def test_roles_from_configuration() -> None:
         ("!include_dir_merge_named packages", "packages"),
         ("!include_dir_list packages", None),
         ("{}", None),
+        ("[]", None),
     ):
         roles = roles_from_configuration(
             load_tagged(f"homeassistant:\n  packages: {tag}\n")
         )
         found = roles.role_of("packages.yaml") or roles.role_of("packages/a.yaml")
         assert (found.kind if found else None) == kind
+
+
+def test_packages_named_one_by_one() -> None:
+    """Each named package is its own file, or a folder whose files it merges."""
+    roles = roles_from_configuration(
+        load_tagged(
+            "homeassistant:\n  packages:\n"
+            "    heating: !include packages/heating.yaml\n"
+            "    lights: !include_dir_merge_named packages/lights\n"
+            "    rooms: !include_dir_named packages/rooms\n"
+            "    inline:\n      input_boolean: {}\n"
+            "    outside: !include ../outside.yaml\n"
+        )
+    )
+    assert roles.role_of("packages/heating.yaml") == YamlRole("package")
+    assert roles.role_of("packages/lights/hall.yaml") == YamlRole("package")
+    # Each file there is one domain, named by the file: not recognized.
+    assert roles.role_of("packages/rooms/input_boolean.yaml") is None
+    assert roles.role_of("outside.yaml") is None
 
 
 def test_merged_packages() -> None:
@@ -669,8 +694,14 @@ async def test_aliases_are_refused_in_what_a_client_writes(
     """A few hundred characters of aliases can hold billions of values."""
     content = _PACKAGE + "input_text:\n  a: &a {name: A}\n  b: *a\n"
     assert await _refusal(call_tool, "packages/heating.yaml", content) == (
-        "yaml_invalid"
+        "yaml_alias_refused"
     )
+    with pytest.raises(Exception) as err:
+        load_tagged("a: &first 1\nb: *first\n", aliases=False)
+    assert getattr(err.value, "translation_placeholders", None) == {
+        "alias": "*first",
+        "line": "2",
+    }
     # What the owner wrote with them can still be changed, written out in full.
     (use_temp_config / "packages" / "heating.yaml").write_text(
         _PACKAGE + "input_text:\n  a: &a {name: A}\n  b: *a\n", encoding="utf-8"

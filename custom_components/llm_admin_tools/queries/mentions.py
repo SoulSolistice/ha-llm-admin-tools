@@ -16,24 +16,26 @@ _MENTION = re.compile(r"(?<!\w)(?=(\w+)(\.\w+)?)")
 def texts_in(value: Any, *, except_text_under: Collection[str] = ()) -> Iterator[str]:
     """Return all text in a configuration, which entity IDs can be the keys of.
 
-    The keys in except_text_under only leave out text directly under them: an older
-    configuration has its triggers and actions in lists, under the same names. A
-    template there stays, as it can read anything.
+    The keys in except_text_under only leave out text directly under them, or a list
+    of text: an older configuration has its triggers and actions in lists of
+    mappings, under the same names. A template there stays, as it can read anything.
     """
     if isinstance(value, str):
         yield value
     elif isinstance(value, Mapping):
         for key, item in value.items():
             yield key
-            if not (
-                isinstance(item, str)
-                and key in except_text_under
-                and not is_template_string(item)
-            ):
+            if not (key in except_text_under and _plain_text(item)):
                 yield from texts_in(item, except_text_under=except_text_under)
     elif isinstance(value, list):
         for item in value:
             yield from texts_in(item, except_text_under=except_text_under)
+
+
+def _plain_text(value: Any) -> bool:
+    """Return if a value is text, or a list of it, with no template in it."""
+    items = value if isinstance(value, list) else [value]
+    return all(isinstance(item, str) and not is_template_string(item) for item in items)
 
 
 def mentions(config: Any) -> set[str]:

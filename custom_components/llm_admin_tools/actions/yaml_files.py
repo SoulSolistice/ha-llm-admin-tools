@@ -100,7 +100,21 @@ def roles_from_configuration(content: Any) -> YamlRoles:
 
 
 def _add_packages(roles: YamlRoles, value: Any) -> None:
-    """Add where the packages are: a folder of them, or one file of several."""
+    """Add where the packages are: a folder of them, or one file of several.
+
+    The packages can also be named one by one, each from a file or a folder whose
+    files it merges.
+    """
+    if isinstance(value, dict):
+        for package in value.values():
+            if (path := _included(package)) is None:
+                continue
+            assert isinstance(package, Tagged)
+            if package.tag == _INCLUDE_FILE:
+                roles.files[path] = YamlRole("package")
+            elif package.tag == _PACKAGES_MERGED:
+                roles.folders.append((path, YamlRole("package")))
+        return
     if (path := _included(value)) is None:
         return
     assert isinstance(value, Tagged)
@@ -269,18 +283,25 @@ class YamlFileEditor:
         else:
             await self._hass.async_add_executor_job(_write_text, path, text)
 
+    def reload_plan(self, domains: Iterable[str]) -> dict[str, list[str]]:
+        """Return which domains a change would reload, and which need a restart."""
+        reloadable = [
+            domain
+            for domain in sorted(set(domains))
+            if self._hass.services.has_service(domain, SERVICE_RELOAD)
+        ]
+        return {
+            "reloaded": reloadable,
+            "restart_needed": sorted(set(domains) - set(reloadable)),
+        }
+
     async def _async_reload(
         self, domains: list[str], context: Context | None
     ) -> dict[str, Any]:
         """Reload each domain that can be, and name those that need a restart."""
-        reloaded: list[str] = []
-        restart_needed: list[str] = []
-        for domain in domains:
-            if not self._hass.services.has_service(domain, SERVICE_RELOAD):
-                restart_needed.append(domain)
-                continue
+        plan = self.reload_plan(domains)
+        for domain in plan["reloaded"]:
             await self._hass.services.async_call(
                 domain, SERVICE_RELOAD, {}, blocking=True, context=context
             )
-            reloaded.append(domain)
-        return {"reloaded": reloaded, "restart_needed": restart_needed}
+        return plan

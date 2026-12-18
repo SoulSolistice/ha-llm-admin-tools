@@ -243,9 +243,14 @@ class WriteYamlFileTool(WriteTool):
             )
             return {"path": relative, "changed_domains": changed, **outcome}
 
+        async def async_affects() -> dict[str, Any]:
+            # A domain that cannot be reloaded only changes with a restart.
+            return {"changed_domains": changed, **editor.reload_plan(reload_domains)}
+
         return WritePlan(
             summary=f"{operation} YAML file {relative}",
             before=before_text,
             apply=async_apply,
+            affects=async_affects,
             warnings=tuple(warnings),
         )

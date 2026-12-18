@@ -30,10 +30,10 @@ Redact = Callable[[Any], Any]
 
 # As an entity ID stands in a configuration, and not in a path or a file name.
 _ENTITY_ID = re.compile(r"(?<![\w/.-])(?:states\.)?([a-z_]+\.[a-z0-9_]+)(?![\w/-])")
-# These hold the name of a trigger, condition or service, which reads like an entity ID
-# in the same domain, as light.turned_on does.
+# These hold the name of a trigger, condition, service or event, which reads like an
+# entity ID in the same domain, as light.turned_on and timer.finished do.
 _NAMES_NO_ENTITY = frozenset(
-    {"action", "condition", "perform_action", "service", "trigger"}
+    {"action", "condition", "event_type", "perform_action", "service", "trigger"}
 )
 
 

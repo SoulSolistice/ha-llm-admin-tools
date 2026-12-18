@@ -119,13 +119,19 @@ class _AliasRefusingLoader(_TagKeepingLoader):
     def compose_node(self, parent: Any, index: Any) -> Any:
         """Compose a node, unless it is an alias."""
         if self.check_event(yaml.AliasEvent):
-            raise yaml.composer.ComposerError(
-                None,
-                None,
-                "an alias such as *name, which is refused in what a client writes",
-                self.peek_event().start_mark,
-            )
+            event = self.peek_event()
+            raise _AliasFound(event.anchor, event.start_mark.line + 1)
         return super().compose_node(parent, index)
+
+
+class _AliasFound(yaml.YAMLError):  # type: ignore[misc]
+    """An alias, in text that may not hold one."""
+
+    def __init__(self, alias: str, line: int) -> None:
+        """Initialize the error."""
+        super().__init__(alias)
+        self.alias = alias
+        self.line = line
 
 
 def load_tagged(text: str, *, aliases: bool = True) -> Any:
@@ -136,6 +142,10 @@ def load_tagged(text: str, *, aliases: bool = True) -> Any:
     loader = _TagKeepingLoader if aliases else _AliasRefusingLoader
     try:
         return yaml.load(text, Loader=loader)
+    except _AliasFound as err:
+        raise invalid_input(
+            "yaml_alias_refused", alias=f"*{err.alias}", line=str(err.line)
+        ) from None
     except yaml.YAMLError as err:
         problem = getattr(err, "problem", None) or "not YAML"
         mark = getattr(err, "problem_mark", None)
