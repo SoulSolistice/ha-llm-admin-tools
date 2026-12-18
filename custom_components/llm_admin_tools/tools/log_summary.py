@@ -1,6 +1,5 @@
 """Tool that groups the log by what it says, instead of returning all of it."""
 
-import asyncio
 from collections.abc import Mapping
 from typing import Any, override
 
@@ -51,12 +50,6 @@ class SummarizeLogTool(ReadOnlyTool):
             return "The owner turned off get_full_log, which reads the same log."
         return GetFullLogTool.unavailable_because(hass, runtime)
 
-    def __init__(self, runtime: RuntimeData) -> None:
-        """Initialize the tool."""
-        super().__init__(runtime)
-        # The log is read whole each time, however many a client asks for at once.
-        self._one_at_a_time = asyncio.Lock()
-
     @override
     async def async_read(
         self, hass: HomeAssistant, args: Mapping[str, Any]
@@ -67,7 +60,7 @@ class SummarizeLogTool(ReadOnlyTool):
             raise invalid_input("summary_needs_full_log")
         query = full_log_query(args)
         scrub = self._runtime.redactor.scrub_text
-        async with self._one_at_a_time:
+        async with self._runtime.full_log_lock:
             log = await async_read_full_log(hass, self.exposure, query, scrub=scrub)
         groups = await hass.async_add_executor_job(
             summarize_records, log["records"], scrub

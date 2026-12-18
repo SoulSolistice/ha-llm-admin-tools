@@ -243,6 +243,8 @@ deeply nested, and for every way of naming a target:
   reads in a trigger or condition, or leaves out of a target with `exclude` (from 2026.11),
   must be one the client may see. That includes an entity a trigger or condition compares
   with or waits for, as in `above: sensor.limit` or `at: input_datetime.wake_up`.
+- A webhook trigger must keep `local_only` on, as it is by default. Otherwise anyone who
+  can reach Home Assistant, from the internet too with remote access, could start it.
 - If anything is hidden or protected, areas, floors, labels and templated targets are
   refused, because what they reach is only known when they run.
 
@@ -310,15 +312,23 @@ What a client writes in a file is held to the same choices as everything else:
   `automation manual:` counts as its domain.
 - **Each part is checked like `write_definition` checks a definition**: allowed services
   only, every entity it acts on, and templates only if allowed.
-- **A tag such as `!secret`, `!include` or `!env_var` may only stay where it is.** What it
-  pulls in is not checked, so `state: !secret password` would show a secret. A blueprint may
-  use `!input`.
+- **A tag such as `!secret`, `!include` or `!env_var` may only stay where it is**, on a key
+  as on a value. What it pulls in is not checked, so `state: !secret password` would show a
+  secret, and so would a helper named `!secret password:`. A blueprint may use `!input`.
+- **What a client writes may not hold aliases** such as `*name`: a few hundred characters
+  of them can hold billions of values. Aliases you wrote may stay; a client that changes
+  such a file writes what they stood for in full.
+- **A picture**, under `picture` or `entity_picture`, must be within Home Assistant, such as
+  `/local/name.jpg`, and cannot be a template, as with dashboards.
 - **A file must be one that `configuration.yaml` loads**, through `!include`, an
   `!include_dir_*` folder or your packages, or a blueprint. A client cannot add an include.
 - **Home Assistant checks the whole configuration** before anything is reloaded, as Check
   configuration does. If that finds a problem that was not there before, or reloading fails,
-  the file is put back and the client gets the error. What cannot be reloaded is named as
-  needing a restart.
+  or anything else stops the change, the file is put back and the client gets the error.
+  What cannot be reloaded is named as needing a restart.
+- **A change is only made to the files as they were checked.** If the file or
+  `configuration.yaml` changed meanwhile, nothing is written and the client has to read the
+  file again. Writing a YAML file and `write_definition` take turns.
 - **Using a blueprint stays refused** for a client, as with `write_definition`. A client can
   write one for you to use.
 - **YAML files are refused while anything is hidden or protected**, because a file can set
@@ -631,7 +641,10 @@ administrator, and an administrator can do all of the above.
   scene or automation you allow a client to run can act on something protected, or read
   anything through a template, and so can `automation.trigger`, `conversation.process`, or
   anything that talks to the outside world, like `rest_command`. Only the script or scene
-  itself is checked, not what it contains.
+  itself is checked, not what it contains. `*` allows these too, and `logger.set_level`,
+  which can have integrations write what they handle into the log for `get_full_log` (it
+  is redacted, but only as well as any text), and `recorder.purge` or `recorder.disable`,
+  which throw away history.
 - A service can accept entities under parameter names this integration does not know. It
   checks `entity_id`, `entities` and `snapshot_entities`, including nested ones. A group is
   only seen through the members its state lists at that moment.
@@ -649,7 +662,9 @@ administrator, and an administrator can do all of the above.
   Assistant's own lock on those files is not accessible, so saving in the UI at the same
   moment could lose one of the two edits. Definitions in YAML outside those files can only be
   changed through [YAML files](#yaml-files). A definition is written before it is reloaded:
-  if the reload fails, the file keeps the change and the client gets the error.
+  if the reload fails, the file keeps the change and the client gets the error. A file that
+  holds a tag such as `!include` or `!secret` is not changed this way at all: writing it
+  back would put what the tag pulls in, in its place.
 
 ### Reports are hints
 

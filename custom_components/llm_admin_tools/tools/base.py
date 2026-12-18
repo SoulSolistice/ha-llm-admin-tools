@@ -106,18 +106,18 @@ class GuardedTool(llm.Tool):
         """Check access and arguments, answer, and return the redacted result."""
         success = False
         reason: str | None = None
+        # Whatever a result or an error then quotes, these are not among it.
+        live = self._runtime.redactor.hold()
         try:
             await async_require_admin(hass, llm_context)
             self._require_current(hass)
             self._runtime.audit.require_capacity()
-            # Whatever a result or an error then quotes, these are not among it.
-            self._runtime.redactor.set_live_values(credential_values(hass))
+            live.add(credential_values(hass))
             args = self._arguments(tool_input.tool_args)
             reason = self._stated_reason(args)
-            before = credential_values(hass)
             data, failed = await self._async_answer(hass, args, llm_context)
             # A call can have set one, and its result then gives the old and the new.
-            self._runtime.redactor.set_live_values(before | credential_values(hass))
+            live.add(credential_values(hass))
             result = await hass.async_add_executor_job(self._prepare_result, data, args)
             success = not failed
             return llm.ToolResult(data=result, error=failed)
@@ -137,6 +137,7 @@ class GuardedTool(llm.Tool):
             LOGGER.debug("What failed in tool %s", self.name, exc_info=err)
             raise read_failed("tool_failed", kind=kind) from None
         finally:
+            live.release()
             user_id = llm_context.context.user_id if llm_context.context else None
             self._runtime.audit.record(self.name, user_id, success, reason)
 

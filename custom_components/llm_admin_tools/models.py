@@ -1,5 +1,6 @@
 """Typed runtime data of the LLM Admin Tools integration."""
 
+import asyncio
 from dataclasses import dataclass
 
 from homeassistant.config_entries import ConfigEntry
@@ -27,6 +28,8 @@ class RuntimeData:
     journal: WriteJournal
     definitions: DefinitionEditor
     yaml_files: YamlFileEditor
+    # The log is read whole each time, by whichever tool, so one read at a time.
+    full_log_lock: asyncio.Lock
     passthrough: PassthroughSettings
 
 

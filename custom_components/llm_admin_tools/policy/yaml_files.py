@@ -12,8 +12,10 @@ from typing import Any
 
 import yaml
 
+from homeassistant.helpers.template import is_template_string
+
 from ..errors import invalid_input
-from .definition_guard import check_definition
+from .definition_guard import check_definition, reaches_outside
 from .writes import NEVER_DOMAINS, WritePolicy
 
 # What a client may set up in a YAML file, and what the owner must allow for it.
@@ -63,6 +65,12 @@ BLUEPRINT_SUBJECTS = {
 # The only tag a client may place: a blueprint fills it in from its inputs.
 _INPUT_TAG = "!input"
 _PLATFORM_KEY = "platform"
+# What a browser loads when it shows an entity, from wherever it says.
+_PICTURE_KEYS = frozenset({"entity_picture", "entity_picture_template", "picture"})
+# Where a tag on a key is, apart from the value under that key.
+_KEY = object()
+# A domain that is not there, unlike one that is there and empty.
+_MISSING = object()
 
 
 @dataclass(slots=True, frozen=True)
@@ -101,15 +109,43 @@ def _construct_tagged(
 _TagKeepingLoader.add_multi_constructor("!", _construct_tagged)
 
 
-def load_tagged(text: str) -> Any:
-    """Return the content of YAML text, raising for text that is not YAML."""
+class _AliasRefusingLoader(_TagKeepingLoader):
+    """Load YAML as above, refusing aliases.
+
+    An alias repeats what its anchor holds, so a few hundred characters of them can
+    hold billions of values, which every check would then walk through.
+    """
+
+    def compose_node(self, parent: Any, index: Any) -> Any:
+        """Compose a node, unless it is an alias."""
+        if self.check_event(yaml.AliasEvent):
+            raise yaml.composer.ComposerError(
+                None,
+                None,
+                "an alias such as *name, which is refused in what a client writes",
+                self.peek_event().start_mark,
+            )
+        return super().compose_node(parent, index)
+
+
+def load_tagged(text: str, *, aliases: bool = True) -> Any:
+    """Return the content of YAML text, raising for text that is not YAML.
+
+    Without aliases for what a client writes; what the owner wrote may hold them.
+    """
+    loader = _TagKeepingLoader if aliases else _AliasRefusingLoader
     try:
-        return yaml.load(text, Loader=_TagKeepingLoader)
+        return yaml.load(text, Loader=loader)
     except yaml.YAMLError as err:
         problem = getattr(err, "problem", None) or "not YAML"
         mark = getattr(err, "problem_mark", None)
         where = f" on line {mark.line + 1}" if mark is not None else ""
         raise invalid_input("yaml_invalid", problem=f"{problem}{where}") from None
+    except TypeError:
+        # A key that is a list or a mapping, which no domain takes.
+        raise invalid_input(
+            "yaml_invalid", problem="a key that cannot be one"
+        ) from None
 
 
 def _tags_by_place(node: Any, place: tuple[Any, ...] = ()) -> Iterator[Any]:
@@ -118,10 +154,19 @@ def _tags_by_place(node: Any, place: tuple[Any, ...] = ()) -> Iterator[Any]:
         yield place, node
     elif isinstance(node, Mapping):
         for key, value in node.items():
+            # A tag on a key pulls in as much as one on a value: !secret name: as the
+            # name of a helper would show the secret in its entity ID.
+            if isinstance(key, Tagged):
+                yield (*place, _KEY, key), key
             yield from _tags_by_place(value, (*place, key))
     elif isinstance(node, list):
         for index, value in enumerate(node):
             yield from _tags_by_place(value, (*place, index))
+
+
+def holds_tags(content: Any) -> bool:
+    """Return if content holds a tag anywhere."""
+    return next(_tags_by_place(content), None) is not None
 
 
 def check_tags(before: Any, after: Any, *, blueprint: bool) -> None:
@@ -231,22 +276,41 @@ def check_yaml_change(
         raise invalid_input("yaml_shape", role=role.description)
     old = domains_of(role, before)
     new = domains_of(role, after)
+    # A domain added or removed with nothing under it changes as much as any other.
     changed = sorted(
         domain
         for domain in old.keys() | new.keys()
-        if old.get(domain) != new.get(domain)
+        if old.get(domain, _MISSING) != new.get(domain, _MISSING)
     )
     unknown: set[str] = set()
     for key in changed:
         domain = base_domain(key)
         # What is taken out is checked as it was: it must be allowed to go.
-        for value in (old.get(key), new.get(key)):
-            if value is not None:
-                policy.require_subject(_subject_of(domain, value))
+        for content in (old, new):
+            if key in content:
+                policy.require_subject(_subject_of(domain, content[key]))
         policy.require_domain(domain)
         if key in new:
+            _check_pictures(new[key])
             unknown.update(check_definition(policy, {domain: new[key]}))
     return sorted({base_domain(key) for key in changed}), sorted(unknown)
+
+
+def _check_pictures(node: Any) -> None:
+    """Raise if an entity would have a picture from outside, or one made up later.
+
+    Every browser that shows the entity loads it, as with a dashboard.
+    """
+    if isinstance(node, list):
+        for item in node:
+            _check_pictures(item)
+    elif isinstance(node, Mapping):
+        for key, value in node.items():
+            if key in _PICTURE_KEYS and isinstance(value, str):
+                if is_template_string(value) or reaches_outside(value):
+                    raise invalid_input("yaml_picture_refused")
+            else:
+                _check_pictures(value)
 
 
 def reload_domains_of(
@@ -285,6 +349,7 @@ def _check_blueprint(
     unknown: list[str] = []
     if after is not None:
         body = {key: value for key, value in after.items() if key != "blueprint"}
+        _check_pictures(body)
         unknown = check_definition(policy, body)
     return sorted(domains), unknown
 

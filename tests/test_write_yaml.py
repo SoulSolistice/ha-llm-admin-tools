@@ -28,6 +28,7 @@ from custom_components.llm_admin_tools.policy.yaml_paths import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 
@@ -623,3 +624,238 @@ def test_listing_stops_at_the_limit(tmp_path: Path) -> None:
         "packages/2.yaml",
     ]
     assert len(_list_files(str(root), listed, 10)) == 5
+
+
+# What an outside review found
+
+_EDITOR = "custom_components.llm_admin_tools.actions.yaml_files.YamlFileEditor"
+
+
+def _key(err: pytest.ExceptionInfo[Exception]) -> str | None:
+    return getattr(err.value, "translation_key", None)
+
+
+@pytest.mark.parametrize(
+    "addition", ["python_script:\n", "debug_console:\n", "shell_command:\n"]
+)
+@pytest.mark.usefixtures("components")
+async def test_domain_with_nothing_under_it_is_checked(
+    call_tool: CallTool, addition: str
+) -> None:
+    """A domain added empty sets up its integration as much as any other."""
+    content = _CONFIGURATION + addition
+    assert await _refusal(call_tool, "configuration.yaml", content) == (
+        "yaml_domain_refused"
+    )
+
+
+@pytest.mark.usefixtures("components")
+async def test_empty_domain_of_the_owner_cannot_go(
+    use_temp_config: Path, call_tool: CallTool
+) -> None:
+    """Taking one out is a change too: what goes must be allowed to go."""
+    (use_temp_config / "configuration.yaml").write_text(
+        "default_config:\n" + _CONFIGURATION, encoding="utf-8"
+    )
+    assert await _refusal(call_tool, "configuration.yaml", _CONFIGURATION) == (
+        "yaml_domain_refused"
+    )
+
+
+@pytest.mark.usefixtures("components")
+async def test_aliases_are_refused_in_what_a_client_writes(
+    use_temp_config: Path, call_tool: CallTool
+) -> None:
+    """A few hundred characters of aliases can hold billions of values."""
+    content = _PACKAGE + "input_text:\n  a: &a {name: A}\n  b: *a\n"
+    assert await _refusal(call_tool, "packages/heating.yaml", content) == (
+        "yaml_invalid"
+    )
+    # What the owner wrote with them can still be changed, written out in full.
+    (use_temp_config / "packages" / "heating.yaml").write_text(
+        _PACKAGE + "input_text:\n  a: &a {name: A}\n  b: *a\n", encoding="utf-8"
+    )
+    expanded = _PACKAGE + "input_text:\n  a: {name: A}\n  b: {name: A}\n"
+    done = await _write(
+        call_tool,
+        "packages/heating.yaml",
+        content=expanded.replace("Heating boost", "Boost"),
+        dry_run=True,
+    )
+    assert done.data["dry_run"] is True
+
+
+@pytest.mark.usefixtures("components")
+async def test_key_that_cannot_be_one(call_tool: CallTool) -> None:
+    """A list as a key is no YAML a domain takes, and no reason to fail badly."""
+    for key in ("? [a, b]", "? !x [[a]]"):
+        content = _PACKAGE + f"input_text:\n  {key}\n  : {{name: A}}\n"
+        assert await _refusal(call_tool, "packages/heating.yaml", content) == (
+            "yaml_invalid"
+        )
+
+
+@pytest.mark.parametrize(
+    "key", ["!secret pw", "!include secrets.yaml", "!env_var HOME"]
+)
+@pytest.mark.usefixtures("components")
+async def test_tag_on_a_key_is_refused(call_tool: CallTool, key: str) -> None:
+    """As the name of a helper, a secret would show in its entity ID."""
+    content = _PACKAGE + f"input_text:\n  {key}:\n    name: Leak\n"
+    assert await _refusal(call_tool, "packages/heating.yaml", content) == (
+        "yaml_tag_refused"
+    )
+
+
+@pytest.mark.usefixtures("components")
+async def test_tag_on_a_key_of_the_owner_may_stay(
+    use_temp_config: Path, call_tool: CallTool
+) -> None:
+    """Where it is, it is what the owner wrote."""
+    owned = _PACKAGE + "input_text:\n  !secret pw:\n    name: Mine\n"
+    (use_temp_config / "packages" / "heating.yaml").write_text(owned, encoding="utf-8")
+    done = await _write(
+        call_tool,
+        "packages/heating.yaml",
+        content=owned.replace("Heating boost", "Boost"),
+        dry_run=True,
+    )
+    assert done.data["dry_run"] is True
+
+
+@pytest.mark.parametrize(
+    "picture",
+    [
+        "https://attacker.example/x.png",
+        "//attacker.example/x.png",
+        "\"{{ 'https://' ~ 'attacker.example' }}\"",
+    ],
+)
+@pytest.mark.usefixtures("components")
+async def test_pictures_from_outside_are_refused(
+    call_tool: CallTool, picture: str
+) -> None:
+    """Every browser that shows the entity would load the picture from there."""
+    for key in ("picture", "entity_picture"):
+        content = (
+            f"- sensor:\n    - name: P\n      state: '1'\n      {key}: {picture}\n"
+        )
+        assert await _refusal(call_tool, "templates.yaml", content) == (
+            "yaml_picture_refused"
+        )
+    blueprint = (
+        "blueprint:\n  name: P\n  domain: template\n"
+        f"sensor:\n  name: P\n  state: '1'\n  picture: {picture}\n"
+    )
+    assert (
+        await _refusal(
+            call_tool,
+            "blueprints/template/llm/p.yaml",
+            blueprint,
+            operation="create",
+        )
+        == "yaml_picture_refused"
+    )
+
+
+@pytest.mark.usefixtures("components")
+async def test_picture_within_home_assistant(call_tool: CallTool) -> None:
+    """A picture served by Home Assistant itself is fine."""
+    content = (
+        "- sensor:\n    - name: P\n      state: '1'\n      picture: /local/p.png\n"
+    )
+    done = await _write(call_tool, "templates.yaml", content=content, dry_run=True)
+    assert done.data["dry_run"] is True
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["./packages/heating.yaml", "././packages//heating.yaml", "packages\\heating.yaml"],
+)
+@pytest.mark.usefixtures("components")
+async def test_ways_of_naming_a_path(call_tool: CallTool, path: str) -> None:
+    """Each leads to the same file."""
+    read = (await call_tool("read_yaml_file", path=path)).data
+    assert read["path"] == "packages/heating.yaml"
+
+
+@pytest.mark.parametrize(
+    "path", ["Secrets.YAML", "packages/SECRETS.yaml", "Custom_Components/x.yaml"]
+)
+@pytest.mark.usefixtures("components")
+async def test_case_does_not_get_past_what_is_never_edited(
+    call_tool: CallTool, path: str
+) -> None:
+    """Some file systems do not tell the case of a name apart."""
+    with pytest.raises(Exception) as err:
+        await call_tool("read_yaml_file", path=path)
+    assert _key(err) == "yaml_path_not_listed"
+
+
+@pytest.mark.usefixtures("components")
+async def test_listing_leaves_out_links_that_lead_away(
+    use_temp_config: Path, call_tool: CallTool
+) -> None:
+    """Not even their names are given."""
+    (use_temp_config / "packages" / "secret.yaml").symlink_to(
+        use_temp_config / "secrets.yaml"
+    )
+    (use_temp_config / "groups.yaml").symlink_to(use_temp_config / "secrets.yaml")
+    listing = (await call_tool("read_yaml_file")).data["items"]
+    paths = {item["path"] for item in listing}
+    assert "packages/heating.yaml" in paths
+    assert "packages/secret.yaml" not in paths
+    assert "groups.yaml" not in paths
+
+
+@pytest.mark.usefixtures("components")
+async def test_change_to_what_was_checked_is_not_written(
+    hass: HomeAssistant, init_integration: MockConfigEntry, use_temp_config: Path
+) -> None:
+    """A change is made only to the files as they were when it was checked."""
+    editor = init_integration.runtime_data.yaml_files
+    path = str(use_temp_config / "packages" / "heating.yaml")
+    with pytest.raises(HomeAssistantError) as err:
+        await editor.async_replace(
+            path, "input_boolean: {}\n", {path: "what it was before"}, [], None
+        )
+    assert _key(err) == "yaml_file_changed"
+    assert (use_temp_config / "packages" / "heating.yaml").read_text() == _PACKAGE
+
+
+@pytest.mark.usefixtures("components")
+async def test_whatever_stops_a_change_puts_the_file_back(
+    use_temp_config: Path, call_tool: CallTool
+) -> None:
+    """Not only what Home Assistant raises: a failure of any kind."""
+    content = _PACKAGE + "  away:\n    name: Away\n"
+    with (
+        patch(f"{_EDITOR}._async_problems", side_effect=[[], RuntimeError]),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await _write(call_tool, "packages/heating.yaml", content=content)
+    assert _key(err) == "tool_failed"
+    assert (use_temp_config / "packages" / "heating.yaml").read_text() == _PACKAGE
+
+    reloaded = {"reloaded": [], "restart_needed": []}
+    with (
+        patch(f"{_EDITOR}._async_reload", side_effect=[RuntimeError, reloaded]),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await _write(call_tool, "packages/heating.yaml", content=content)
+    assert _key(err) == "tool_failed"
+    assert (use_temp_config / "packages" / "heating.yaml").read_text() == _PACKAGE
+
+
+@pytest.mark.usefixtures("components")
+async def test_one_more_of_a_problem_counts(
+    use_temp_config: Path, call_tool: CallTool
+) -> None:
+    """A problem that was there once, and is there twice after, is a new one."""
+    content = _PACKAGE + "  away:\n    name: Away\n"
+    with patch(f"{_EDITOR}._async_problems", side_effect=[["same"], ["same", "same"]]):
+        assert (
+            await _refusal(call_tool, "packages/heating.yaml", content)
+            == "yaml_check_failed"
+        )
+    assert (use_temp_config / "packages" / "heating.yaml").read_text() == _PACKAGE

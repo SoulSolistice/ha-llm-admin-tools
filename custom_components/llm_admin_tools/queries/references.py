@@ -138,7 +138,8 @@ def _known_names(
     hass: HomeAssistant, policy: ExposurePolicy, target: str
 ) -> dict[str, str] | None:
     """Return what an entity or device a client may see is named by, if it is one."""
-    entry = er.async_get(hass).async_get(target)
+    # The registry, unlike the state machine, takes an entity ID only in lowercase.
+    entry = er.async_get(hass).async_get(target.lower())
     if entry is not None and policy.entity_allowed(entry.entity_id):
         return {target.lower(): target, **names_of_members(Members([entry], []))}
     device = dr.async_get(hass).async_get(target)

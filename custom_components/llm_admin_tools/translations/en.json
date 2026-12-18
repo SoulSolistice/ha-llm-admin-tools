@@ -277,6 +277,21 @@
     },
     "yaml_check_failed": {
       "message": "Home Assistant found a problem with the configuration, so the file was put back: {errors}"
+    },
+    "yaml_picture_refused": {
+      "message": "A picture in a YAML file must be within Home Assistant, such as /local/name.jpg, and cannot be a template: every browser that shows the entity would load it."
+    },
+    "yaml_file_changed": {
+      "message": "The file, or configuration.yaml, changed since this change was checked, so nothing was written. Read the file again."
+    },
+    "definition_file_tagged": {
+      "message": "{file} holds a tag such as !include or !secret, which writing it here would replace with what it pulls in. Use write_yaml_file, if the owner allows it."
+    },
+    "computed_helper_reads_hidden": {
+      "message": "This helper reads something you may not see, so it cannot be changed or deleted here."
+    },
+    "webhook_trigger_refused": {
+      "message": "A webhook trigger must have local_only true, as it is by default: otherwise anyone who can reach Home Assistant could start it."
     }
   },
   "options": {

@@ -9,6 +9,8 @@ from enum import Enum, auto
 import re
 from typing import Any
 
+import probatio
+
 from homeassistant.core import callback, valid_entity_id
 from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.helpers.template import is_template_string
@@ -44,6 +46,11 @@ _READING_KEYS = frozenset(
         "while",
     }
 )
+# A trigger that anyone who can reach Home Assistant can fire, from the internet too
+# with remote access, unless it only takes requests from the local network.
+_WEBHOOK = "webhook"
+_TRIGGER_KEYS = ("trigger", "platform")
+_LOCAL_ONLY = "local_only"
 # Core renders these whole, so a template in them can come to name any target.
 _RENDERED_WHOLE_KEYS = ("data", "data_template", "target")
 _DASHBOARD_SERVICE_KEYS = ("perform_action", "service")
@@ -137,6 +144,7 @@ class _Guard:
 
     def _walk_mapping(self, node: Mapping[str, Any], part: _Part) -> None:
         """Check a mapping, then what is in it according to what each part does."""
+        _check_webhook(node)
         if part is _Part.ACTION and isinstance(node.get("condition"), str):
             part = _Part.READING
         if not _REFUSED_KEYS.isdisjoint(node):
@@ -279,6 +287,19 @@ class _Guard:
             self._policy.require_visible_device(device_id)
         else:
             self._policy.require_device(device_id)
+
+
+def _check_webhook(node: Mapping[str, Any]) -> None:
+    """Raise for a webhook trigger that takes requests from outside the network."""
+    if not any(node.get(key) == _WEBHOOK for key in _TRIGGER_KEYS):
+        return
+    try:
+        local_only = cv.boolean(node.get(_LOCAL_ONLY, True))
+    except probatio.Invalid:
+        # Such as a template, which is only known when it is read.
+        local_only = False
+    if not local_only:
+        raise invalid_input("webhook_trigger_refused")
 
 
 class _DashboardGuard:

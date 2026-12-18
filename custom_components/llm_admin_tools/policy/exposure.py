@@ -211,7 +211,12 @@ class ExposurePolicy:
 
     @callback
     def entity_allowed(self, entity_id: str) -> bool:
-        """Return if an entity may be shown."""
+        """Return if an entity may be shown.
+
+        The state machine finds an entity whatever the case of its ID, so the case
+        must not let it past what hides it either.
+        """
+        entity_id = entity_id.strip().lower()
         settings = self.settings
         if (
             entity_id in settings.excluded_entities

@@ -28,7 +28,8 @@ from homeassistant.helpers import config_validation as cv, entity_registry as er
 from homeassistant.util.file import write_utf8_file_atomic
 from homeassistant.util.yaml import dump, load_yaml
 
-from ..errors import read_failed
+from ..errors import invalid_input, read_failed
+from ..policy.yaml_files import holds_tags, load_tagged
 
 AUTOMATION_DOMAIN = "automation"
 SCENE_DOMAIN = "scene"
@@ -72,8 +73,18 @@ EDITABLE_KINDS = tuple(_KINDS)
 
 
 def _read_file(path: str) -> Any:
-    """Return the content of a file, which is empty until something is written."""
-    return load_yaml(path) if os.path.isfile(path) else None
+    """Return the content of a file, which is empty until something is written.
+
+    Loading follows a tag such as !include, and writing back would put what it
+    pulled in, in its place, for good. So a file holding one is not changed here.
+    """
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8") as file:
+        text = file.read()
+    if holds_tags(load_tagged(text)):
+        raise invalid_input("definition_file_tagged", file=os.path.basename(path))
+    return load_yaml(path)
 
 
 def _write_file(path: str, content: Any) -> None:
@@ -93,10 +104,10 @@ def _with_id_first(spec: _Kind, key: str, config: dict[str, Any]) -> dict[str, A
 class DefinitionEditor:
     """Read and change definition files, one change at a time."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
-        """Initialize the editor."""
+    def __init__(self, hass: HomeAssistant, lock: asyncio.Lock) -> None:
+        """Initialize the editor; the lock is shared with the YAML file editor."""
         self._hass = hass
-        self._lock = asyncio.Lock()
+        self._lock = lock
 
     def entity_id(self, kind: str, key: str) -> str | None:
         """Return the entity of a definition, once it was loaded."""

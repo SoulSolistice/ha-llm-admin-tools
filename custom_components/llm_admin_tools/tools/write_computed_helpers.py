@@ -48,13 +48,17 @@ _UNKNOWN_ENTITIES = (
 
 
 def _named_entities(value: Any) -> list[str]:
-    """Return what in a field is an entity ID, as a selector would take it."""
-    items = value if isinstance(value, list) else [value]
-    return [
-        item.strip().lower()
-        for item in items
-        if isinstance(item, str) and valid_entity_id(item.strip().lower())
-    ]
+    """Return what in a field is an entity ID, as a selector would take it.
+
+    Also in a section of a form, which holds fields of its own.
+    """
+    if isinstance(value, Mapping):
+        return [name for item in value.values() for name in _named_entities(item)]
+    if isinstance(value, list):
+        return [name for item in value for name in _named_entities(item)]
+    if isinstance(value, str) and valid_entity_id(value.strip().lower()):
+        return [value.strip().lower()]
+    return []
 
 
 def _keys(result: _Result) -> list[str]:
@@ -114,6 +118,10 @@ class WriteComputedHelperTool(WriteTool):
         if entry.domain not in COMPUTED_HELPER_KINDS:
             raise invalid_input("computed_helper_kind", kind=entry.domain)
         self.writes.require_config_entry_members_writable(entry.entry_id)
+        # What it reads is in its settings, which are returned as before. Naming
+        # what is hidden would tell that it is there.
+        if not all(map(self.exposure.entity_allowed, _named_entities(entry.options))):
+            raise invalid_input("computed_helper_reads_hidden")
         return entry
 
     @override

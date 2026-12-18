@@ -235,11 +235,11 @@ def test_coordinates_under_the_names_phones_use() -> None:
 def test_values_withheld_for_what_they_are_now() -> None:
     """They come and go, next to the values that are always withheld."""
     redactor = Redactor({"hunter2-the-secret"})
-    redactor.set_live_values({"before-hunter2-the-secret", "9431-open"})
+    live = redactor.hold({"before-hunter2-the-secret", "9431-open"})
     assert redactor.scrub_text("x before-hunter2-the-secret 9431-open") == (
         f"x {REDACTED} {REDACTED}"
     )
-    redactor.set_live_values(())
+    live.release()
     assert redactor.scrub_text("9431-open hunter2-the-secret") == (
         f"9431-open {REDACTED}"
     )

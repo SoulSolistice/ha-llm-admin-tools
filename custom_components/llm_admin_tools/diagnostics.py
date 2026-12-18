@@ -38,6 +38,7 @@ async def async_get_config_entry_diagnostics(
             "protected_entities": len(writes.protected_entities),
             "protected_integrations": len(writes.protected_integrations),
             "protected_labels": len(writes.protected_labels),
+            "yaml_paths": len(writes.yaml_paths),
         },
         "settings": {
             "assist_exposed_only": settings.assist_exposed_only,

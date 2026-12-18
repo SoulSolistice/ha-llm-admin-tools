@@ -150,6 +150,7 @@ def get_entity(
 
     An entity that is disabled has a registry entry but no state.
     """
+    entity_id = entity_id.strip().lower()
     if not entity_exists(hass, entity_id) or not policy.entity_allowed(entity_id):
         raise invalid_input("entity_not_found", entity_id=entity_id)
     state = hass.states.get(entity_id)

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.yaml import SECRET_YAML, load_yaml_dict
 
 ESPHOME_SECRET_YAML = f"esphome/{SECRET_YAML}"
@@ -41,6 +42,9 @@ def _load_secret_file(config_dir: Path, name: str) -> SecretFile:
     """Read a file from disk; a missing one holds no values."""
     path = config_dir / name
     if not path.exists():
+        # A link to nothing is not a missing file: what it should hold is unknown.
+        if path.is_symlink():
+            raise HomeAssistantError(f"{name} links to a file that is not there")
         return SecretFile(name, found=False, values=frozenset())
     # Raises HomeAssistantError if the file cannot be read or is not a mapping.
     secrets = load_yaml_dict(str(path))

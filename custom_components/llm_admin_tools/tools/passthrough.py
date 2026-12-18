@@ -176,9 +176,23 @@ async def async_passed_on(
     # Assistant refuses the merge. It names by the API's id, or its name before
     # 2026.11, slugified without an underscore, so what precedes __ here has one.
     counts = Counter(tool.name for _, tools in chosen for tool in tools)
+    live = runtime.redactor.hold(credential_values(hass) if settings.prompts else ())
+    try:
+        return await _async_wrap(hass, runtime, chosen, counts, passed)
+    finally:
+        live.release()
+
+
+async def _async_wrap(
+    hass: HomeAssistant,
+    runtime: RuntimeData,
+    chosen: list[tuple[llm.APIInstance, list[llm.Tool]]],
+    counts: Counter[str],
+    passed: PassedOn,
+) -> PassedOn:
+    """Wrap the tools of each API, and pass on its instructions if the owner wants."""
+    settings = runtime.passthrough
     taken = set(RESERVED_NAMES)
-    if settings.prompts:
-        runtime.redactor.set_live_values(credential_values(hass))
     for instance, tools in chosen:
         api = instance.api
         wrapped = []
@@ -201,9 +215,11 @@ async def async_passed_on(
         if instance.custom_serializer is not None:
             passed.serializers.append(instance.custom_serializer)
         if settings.prompts and instance.api_prompt.strip():
-            passed.prompts.append(
-                (api.name, wrapped, runtime.redactor.scrub_text(instance.api_prompt))
+            # A long prompt would hold up Home Assistant while it is scrubbed.
+            prompt = await hass.async_add_executor_job(
+                runtime.redactor.scrub_text, instance.api_prompt
             )
+            passed.prompts.append((api.name, wrapped, prompt))
     return passed
 
 

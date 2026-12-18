@@ -227,7 +227,7 @@ def test_skill_only_names_tools_that_exist() -> None:
     """It stays apart from the code, so it should not fall behind unnoticed."""
     names = set(
         re.findall(
-            r"`((?:get|list|find|summarize|write|update|call|manage)_[a-z_]+)`",
+            r"`((?:get|list|find|summarize|read|write|update|call|manage)_[a-z_]+)`",
             _SKILL.read_text(encoding="utf-8"),
         )
     )

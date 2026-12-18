@@ -1,6 +1,5 @@
 """Tool for the whole log, requested on purpose and with a reason."""
 
-import asyncio
 from collections.abc import Mapping
 from typing import Any, override
 
@@ -117,19 +116,13 @@ class GetFullLogTool(ReadOnlyTool):
             return None
         return "There is no log file, and no Supervisor to ask for the log."
 
-    def __init__(self, runtime: RuntimeData) -> None:
-        """Initialize the tool."""
-        super().__init__(runtime)
-        # The log is read whole each time, however many a client asks for at once.
-        self._one_at_a_time = asyncio.Lock()
-
     @override
     async def async_read(
         self, hass: HomeAssistant, args: Mapping[str, Any]
     ) -> Mapping[str, Any]:
         """Return one page of records."""
         query = full_log_query(args)
-        async with self._one_at_a_time:
+        async with self._runtime.full_log_lock:
             log = await async_read_full_log(
                 hass, self.exposure, query, scrub=self._runtime.redactor.scrub_text
             )

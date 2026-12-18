@@ -1,5 +1,7 @@
 """The LLM Admin Tools integration: admin tools for LLM clients."""
 
+import asyncio
+
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
 
@@ -38,6 +40,8 @@ async def async_setup_entry(
     await journal.async_load()
     audit = AuditLog(hass)
     await audit.async_load()
+    # Both editors change automations.yaml and the like.
+    file_lock = asyncio.Lock()
     entry.runtime_data = RuntimeData(
         audit=audit,
         exposure=exposure,
@@ -45,8 +49,9 @@ async def async_setup_entry(
         secret_files=secret_files,
         writes=WritePolicy(hass, exposure, WriteSettings.from_options(entry.options)),
         journal=journal,
-        definitions=DefinitionEditor(hass),
-        yaml_files=YamlFileEditor(hass),
+        definitions=DefinitionEditor(hass, file_lock),
+        yaml_files=YamlFileEditor(hass, file_lock),
+        full_log_lock=asyncio.Lock(),
         passthrough=PassthroughSettings.from_options(entry.options),
     )
     entry.async_on_unload(async_register_llm_api(hass, entry.runtime_data))

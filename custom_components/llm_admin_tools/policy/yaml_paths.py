@@ -6,6 +6,7 @@ This knows nothing of what is in a file, so that the settings can use it.
 from collections.abc import Iterable
 import os
 from pathlib import PurePosixPath
+import re
 
 from ..errors import invalid_input
 
@@ -47,7 +48,10 @@ NEVER_YAML_FILES = frozenset({"secrets.yaml", "secrets.yml"})
 
 def normalize_yaml_path(path: str) -> str:
     """Return a path as the settings and the tools compare it: relative, with /."""
-    return path.strip().replace("\\", "/").removeprefix("./")
+    path = re.sub(r"/{2,}", "/", path.strip().replace("\\", "/"))
+    while path.startswith("./"):
+        path = path[2:]
+    return path
 
 
 def yaml_path_entry_possible(entry: str) -> bool:
@@ -59,19 +63,23 @@ def yaml_path_entry_possible(entry: str) -> bool:
 
 
 def _relative_path_allowed(path: str, *, folder: bool) -> bool:
-    """Return if a relative path stays out of what is never edited."""
+    """Return if a relative path stays out of what is never edited.
+
+    Names are compared without case: some file systems do not tell them apart.
+    """
     parts = PurePosixPath(path).parts
     if (
         not parts
         or path.startswith("/")
         or ":" in path
         or any(part in ("", ".", "..") or part.startswith(".") for part in parts)
-        or parts[0] in NEVER_YAML_FOLDERS
+        or parts[0].casefold() in NEVER_YAML_FOLDERS
     ):
         return False
     if folder:
         return True
-    return parts[-1] not in NEVER_YAML_FILES and parts[-1].endswith(YAML_SUFFIXES)
+    name = parts[-1].casefold()
+    return name not in NEVER_YAML_FILES and name.endswith(YAML_SUFFIXES)
 
 
 def path_listed(path: str, listed: Iterable[str]) -> bool:
@@ -84,6 +92,17 @@ def path_listed(path: str, listed: Iterable[str]) -> bool:
     return False
 
 
+def real_path_allowed(config_dir: str, relative: str) -> str | None:
+    """Return where a relative path really leads, or None if that is not allowed.
+
+    A link must not lead out of the configuration, or into what is never edited.
+    """
+    root = os.path.realpath(config_dir)
+    full = os.path.realpath(os.path.join(root, *PurePosixPath(relative).parts))
+    inside = os.path.relpath(full, root).replace(os.sep, "/")
+    return full if _relative_path_allowed(inside, folder=False) else None
+
+
 def resolve_yaml_path(config_dir: str, listed: Iterable[str], path: str) -> str:
     """Return the file a client means, raising unless it may be edited.
 
@@ -91,14 +110,10 @@ def resolve_yaml_path(config_dir: str, listed: Iterable[str], path: str) -> str:
     owner did not list, and is told which paths are listed elsewhere.
     """
     relative = normalize_yaml_path(path)
-    if not _relative_path_allowed(relative, folder=False) or not path_listed(
-        relative, listed
+    if (
+        not _relative_path_allowed(relative, folder=False)
+        or not path_listed(relative, listed)
+        or (full := real_path_allowed(config_dir, relative)) is None
     ):
-        raise invalid_input("yaml_path_not_listed", path=relative)
-    root = os.path.realpath(config_dir)
-    full = os.path.realpath(os.path.join(root, *PurePosixPath(relative).parts))
-    # A link must not lead out of the configuration, or into what is never edited.
-    inside = os.path.relpath(full, root).replace(os.sep, "/")
-    if not _relative_path_allowed(inside, folder=False):
         raise invalid_input("yaml_path_not_listed", path=relative)
     return full

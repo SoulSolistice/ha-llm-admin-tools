@@ -4,6 +4,7 @@ Credentials are always withheld. Location, personal and network details are
 categories the user can turn on or off, see ``settings.py``.
 """
 
+from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 import ipaddress
@@ -199,6 +200,30 @@ def _matches(normalized: str, names: _KeyNames) -> bool:
     )
 
 
+class LiveValues:
+    """Values one call has withheld for what they are, until it is done.
+
+    Calls overlap, so each holds its own: one that starts cannot take away what one
+    still being redacted needs, such as a password it just changed.
+    """
+
+    def __init__(self, redactor: Redactor) -> None:
+        """Initialize, holding nothing yet."""
+        self._redactor = redactor
+        self._held: set[str] = set()
+
+    def add(self, values: Iterable[str]) -> None:
+        """Withhold these as well, until released."""
+        new = set(values) - self._held
+        self._held |= new
+        self._redactor.change_live_values(added=new)
+
+    def release(self) -> None:
+        """Stop withholding what this call held, unless another call holds it."""
+        self._redactor.change_live_values(removed=self._held)
+        self._held = set()
+
+
 class Redactor:
     """Remove sensitive values from JSON primitives, whatever the tool read."""
 
@@ -212,7 +237,9 @@ class Redactor:
         self.secret_value_count = len(secrets)
         self._fixed_literals = frozenset(secrets | settings.extra_redacted_text)
         self._literals: tuple[str, ...] = ()
-        self.set_live_values(())
+        # How many calls hold each value that is withheld for what it is now.
+        self._live: Counter[str] = Counter()
+        self.change_live_values()
         self._personal = settings.redact_personal
         self._network = settings.redact_network
         self._key_categories = [_CREDENTIAL_KEYS]
@@ -226,16 +253,28 @@ class Redactor:
             _normalize_key(key) for key in settings.extra_redacted_keys
         )
 
-    def set_live_values(self, values: Iterable[str]) -> None:
-        """Replace the values that are withheld for what they are right now.
+    def hold(self, values: Iterable[str] = ()) -> LiveValues:
+        """Return what withholds values for what they are right now, for one call.
 
-        Such as the state of a text entity that holds a password, which changes. The
-        list is replaced whole, so that text being scrubbed elsewhere sees one or the
-        other.
+        Such as the state of a text entity that holds a password, which changes.
         """
+        live = LiveValues(self)
+        live.add(values)
+        return live
+
+    def change_live_values(
+        self, *, added: Iterable[str] = (), removed: Iterable[str] = ()
+    ) -> None:
+        """Count values in or out; the list is replaced whole, never changed in place.
+
+        Text being scrubbed in an executor meanwhile then sees one list or the other.
+        """
+        self._live.update(added)
+        self._live.subtract(removed)
+        self._live = +self._live
         # Longest first, so a text containing another is removed whole.
         self._literals = tuple(
-            sorted(self._fixed_literals | set(values), key=len, reverse=True)
+            sorted(self._fixed_literals | set(self._live), key=len, reverse=True)
         )
 
     def is_sensitive_key(self, key: str) -> bool:

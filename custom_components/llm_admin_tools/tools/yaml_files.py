@@ -11,7 +11,11 @@ from homeassistant.helpers import llm
 
 from ..actions.yaml_files import YamlFileEditor
 from ..errors import invalid_input, read_failed
-from ..policy.limits import MAX_YAML_FILE_CHARACTERS, MAX_YAML_FILES_LISTED
+from ..policy.limits import (
+    MAX_EXTENDED_RESULT_CHARACTERS,
+    MAX_YAML_FILE_CHARACTERS,
+    MAX_YAML_FILES_LISTED,
+)
 from ..policy.writes import WritePolicy
 from ..policy.yaml_files import (
     YamlRole,
@@ -53,6 +57,22 @@ def _require_unrestricted(policy: WritePolicy) -> None:
         raise invalid_input("yaml_files_restricted")
 
 
+def _load_before(text: str | None) -> Any:
+    """Return what is in a file now; what cannot be read counts as nothing.
+
+    Then all of what is written is new, and checked as such.
+    """
+    try:
+        return load_tagged(text) if text else None
+    except HomeAssistantError:
+        return None
+
+
+def _load_after(text: str | None) -> Any:
+    """Return what a client writes, which may not hold aliases."""
+    return load_tagged(text, aliases=False) if text else None
+
+
 def _role_text(role: YamlRole | None) -> str | None:
     """Return what a file is loaded as, in words."""
     return role.description if role is not None else None
@@ -72,6 +92,8 @@ class ReadYamlFileTool(ReadOnlyTool):
         f"{DATA_NOTICE}"
     )
     subjects = (YAML_SUBJECT,)
+    # A file escaped as JSON can take more than twice its length.
+    max_result_characters = MAX_EXTENDED_RESULT_CHARACTERS
     parameters = probatio.Schema(
         {
             probatio.Optional(
@@ -95,7 +117,7 @@ class ReadYamlFileTool(ReadOnlyTool):
         policy = self._runtime.writes
         policy.require_subject(YAML_SUBJECT)
         _require_unrestricted(policy)
-        roles = await self._editor.async_roles()
+        _, roles = await self._editor.async_configuration()
         listed = policy.settings.yaml_paths
         if "path" not in args:
             files = await self._editor.async_list(listed)
@@ -140,12 +162,16 @@ class WriteYamlFileTool(WriteTool):
         "write_definition checks them. Other domains, and other platforms than "
         "template, group and the like, may stay as they are but not change. A tag "
         "such as !secret or !include may only stay where it is; a blueprint may use "
-        "!input. Using a blueprint is refused. Home Assistant checks the whole "
+        "!input. Aliases such as *name are refused, and so are pictures from "
+        "outside Home Assistant. Using a blueprint is refused. Home Assistant checks "
+        "the whole "
         "configuration before what changed is reloaded, and the file goes back if a "
         "new problem shows. A file must be loaded from configuration.yaml, or be a "
         "blueprint. Refused while anything is hidden or protected."
     )
     subjects = (YAML_SUBJECT,)
+    # So that before, the file as it was, is not left out of what a change returns.
+    max_result_characters = MAX_EXTENDED_RESULT_CHARACTERS
     parameters = probatio.Schema(
         {
             probatio.Required(
@@ -174,7 +200,8 @@ class WriteYamlFileTool(WriteTool):
         full = resolve_yaml_path(
             hass.config.config_dir, self.writes.settings.yaml_paths, relative
         )
-        role = (await editor.async_roles()).role_of(relative)
+        configuration, roles = await editor.async_configuration()
+        role = roles.role_of(relative)
         if role is None:
             raise invalid_input("yaml_file_not_loaded", path=relative)
 
@@ -191,12 +218,9 @@ class WriteYamlFileTool(WriteTool):
                 raise invalid_input("yaml_content_required")
             text = args["content"]
 
-        try:
-            before = load_tagged(before_text) if before_text else None
-        except HomeAssistantError:
-            # What is there cannot be read, so all of what is written is new.
-            before = None
-        after = load_tagged(text) if text else None
+        # Parsing a long file would hold up Home Assistant.
+        before = await hass.async_add_executor_job(_load_before, before_text)
+        after = await hass.async_add_executor_job(_load_after, text)
         changed, unknown = check_yaml_change(self.writes, role, before, after)
         reload_domains = reload_domains_of(role, before, after, changed)
 
@@ -210,8 +234,13 @@ class WriteYamlFileTool(WriteTool):
 
         context = llm_context.context
 
+        # The change is only made to the files as they were checked.
+        checked = {editor.configuration_path: configuration, full: before_text}
+
         async def async_apply() -> dict[str, Any]:
-            outcome = await editor.async_replace(full, text, reload_domains, context)
+            outcome = await editor.async_replace(
+                full, text, checked, reload_domains, context
+            )
             return {"path": relative, "changed_domains": changed, **outcome}
 
         return WritePlan(

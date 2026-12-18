@@ -7,7 +7,8 @@ changed reloaded.
 """
 
 import asyncio
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 import os
@@ -29,6 +30,7 @@ from ..policy.yaml_paths import (
     YAML_SUFFIXES,
     normalize_yaml_path,
     path_listed,
+    real_path_allowed,
     yaml_path_entry_possible,
 )
 
@@ -130,15 +132,28 @@ def _remove(path: str) -> None:
         os.remove(path)
 
 
+def _parse_configuration(text: str | None) -> YamlRoles:
+    """Return the roles configuration.yaml gives files; for none, only its own."""
+    try:
+        content = load_tagged(text) if text is not None else None
+    except HomeAssistantError:
+        # The file is broken; then nothing but itself is known to be loaded.
+        content = None
+    return roles_from_configuration(content)
+
+
 def _list_files(config_dir: str, listed: Iterable[str], limit: int) -> list[str]:
-    """Return the YAML files there are under what the owner listed, up to a limit."""
+    """Return the YAML files there are under what the owner listed, up to a limit.
+
+    A link that leads where a client may not read is left out, name and all.
+    """
     found: set[str] = set()
     for entry in map(normalize_yaml_path, listed):
         if not yaml_path_entry_possible(entry):
             continue
         start = os.path.join(config_dir, *PurePosixPath(entry).parts)
         if not entry.endswith("/"):
-            if os.path.isfile(start):
+            if os.path.isfile(start) and real_path_allowed(config_dir, entry):
                 found.add(entry)
             continue
         for folder, subfolders, files in os.walk(start):
@@ -146,7 +161,11 @@ def _list_files(config_dir: str, listed: Iterable[str], limit: int) -> list[str]
             for name in files:
                 relative = os.path.relpath(os.path.join(folder, name), config_dir)
                 relative = relative.replace(os.sep, "/")
-                if name.endswith(YAML_SUFFIXES) and path_listed(relative, listed):
+                if (
+                    name.casefold().endswith(YAML_SUFFIXES)
+                    and path_listed(relative, listed)
+                    and real_path_allowed(config_dir, relative)
+                ):
                     found.add(relative)
             if len(found) > limit:
                 break
@@ -156,20 +175,25 @@ def _list_files(config_dir: str, listed: Iterable[str], limit: int) -> list[str]
 class YamlFileEditor:
     """Read and change YAML files, one change at a time."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
-        """Initialize the editor."""
-        self._hass = hass
-        self._lock = asyncio.Lock()
+    def __init__(self, hass: HomeAssistant, lock: asyncio.Lock) -> None:
+        """Initialize the editor.
 
-    async def async_roles(self) -> YamlRoles:
-        """Return what configuration.yaml has each file loaded as, as it is now."""
-        text = await self.async_read(self._hass.config.path(CONFIGURATION_FILE))
-        try:
-            content = load_tagged(text) if text is not None else None
-        except HomeAssistantError:
-            # The file is broken; then nothing but itself is known to be loaded.
-            content = None
-        return roles_from_configuration(content)
+        The lock is that of the editor of automation, script and scene files too, as
+        both change those files.
+        """
+        self._hass = hass
+        self._lock = lock
+
+    @property
+    def configuration_path(self) -> str:
+        """Return where configuration.yaml is."""
+        return self._hass.config.path(CONFIGURATION_FILE)
+
+    async def async_configuration(self) -> tuple[str | None, YamlRoles]:
+        """Return configuration.yaml as it is now, and what it has each file be."""
+        text = await self.async_read(self.configuration_path)
+        roles = await self._hass.async_add_executor_job(_parse_configuration, text)
+        return text, roles
 
     async def async_read(self, path: str) -> str | None:
         """Return the text of a file, or None if there is none."""
@@ -197,37 +221,46 @@ class YamlFileEditor:
         self,
         path: str,
         text: str | None,
+        checked: Mapping[str, str | None],
         reload_domains: Iterable[str],
         context: Context | None,
     ) -> dict[str, Any]:
         """Write a file, or remove it for None, check it, and reload what changed.
 
-        Return what was reloaded and what only takes effect after a restart.
+        checked holds each file as it was when the change was checked, the one
+        written among them; if one is no longer so, nothing is written. Return what
+        was reloaded and what only takes effect after a restart.
         """
         domains = sorted(set(reload_domains))
+        before = checked[path]
         async with self._lock:
-            known = set(await self._async_problems())
-            before = await self.async_read(path)
+            for checked_path, checked_text in checked.items():
+                if await self.async_read(checked_path) != checked_text:
+                    raise invalid_input("yaml_file_changed")
+            # Counted, so that one more of a problem that was there shows too.
+            known = Counter(await self._async_problems())
             await self._async_put(path, text)
-            problems = [
-                problem
-                for problem in await self._async_problems()
-                if problem not in known
-            ]
-            if problems:
+            try:
+                problems = list(Counter(await self._async_problems()) - known)
+                if problems:
+                    raise invalid_input(
+                        "yaml_check_failed",
+                        errors="; ".join(problems[:MAX_YAML_CHECK_ERRORS]),
+                    )
+            except BaseException:
+                # Whatever stopped it, what was not checked does not stay.
                 await self._async_put(path, before)
-                raise invalid_input(
-                    "yaml_check_failed",
-                    errors="; ".join(problems[:MAX_YAML_CHECK_ERRORS]),
-                )
+                raise
             try:
                 return await self._async_reload(domains, context)
-            except HomeAssistantError as err:
+            except BaseException as err:
                 # The check does not see all that loading does.
                 await self._async_put(path, before)
                 with suppress(HomeAssistantError):
                     await self._async_reload(domains, context)
-                raise invalid_input("yaml_check_failed", errors=str(err)) from err
+                if isinstance(err, HomeAssistantError):
+                    raise invalid_input("yaml_check_failed", errors=str(err)) from err
+                raise
 
     async def _async_put(self, path: str, text: str | None) -> None:
         """Write a file, or remove it for None."""
