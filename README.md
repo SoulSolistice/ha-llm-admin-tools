@@ -737,7 +737,7 @@ classes, and to the data that helpers, scenes and dashboards store. See
 | `find_services` | Only reads: what the allowed services do and which fields they take | Services |
 | `write_definition` | Create, replace or delete an automation, script or scene | Automations, Scripts, Scenes |
 | `update_entity` | Change a registry entry: name, area, labels, disabled, hidden | Entities |
-| `recreate_entity_ids` | Give the entities of a device, or those named, the IDs Home Assistant would make now, as Recreate entity IDs does. Like that button it changes nothing that uses an old ID: `dry_run` lists what does. Refused while anything is hidden, as an ID made unique with `_2` would tell that something hidden has the one without | Entities |
+| `recreate_entity_ids` | Give the entities of a device, or those named, the IDs Home Assistant would make now, as Recreate entity IDs does. Like that button it changes nothing that uses an old ID: `dry_run` lists what does, apart from what names an entity by its registry entry and follows by itself, and marks the entities that are disabled. Refused while anything is hidden, as an ID made unique with `_2` would tell that something hidden has the one without | Entities |
 | `update_device` | Change a device: name, area, labels, disabled | Devices |
 | `write_registry_item` | Create, change or delete an area, floor, label or category | Areas, Floors, Labels, Categories |
 | `write_helper` | Create, change or delete a helper or person | Helpers, Persons |

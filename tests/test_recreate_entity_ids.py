@@ -201,3 +201,48 @@ async def test_refusals(
     assert await _refusal(call_tool, device_id=device.id) == (
         "unavailable_while_hidden"
     )
+
+
+@pytest.mark.usefixtures("core")
+async def test_marks_disabled_and_lists_what_follows_by_itself(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    call_tool: CallTool,
+    device: dr.DeviceEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """A disabled entity is marked; a use by registry entry ID is listed apart."""
+    await apply_options(hass, init_integration, write_subjects=["entities"])
+    ip = _entity(entity_registry, device, "ip", "old_ip", "IP")
+    rssi = _entity(entity_registry, device, "rssi", "old_rssi", "RSSI")
+    entity_registry.async_update_entity(
+        rssi.entity_id, disabled_by=er.RegistryEntryDisabler.USER
+    )
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": [
+                {
+                    "id": "by_registry_id",
+                    "alias": "by_registry_id",
+                    "triggers": [{"trigger": "state", "entity_id": ip.id}],
+                    "actions": [],
+                }
+            ]
+        },
+    )
+    await hass.async_block_till_done()
+
+    dry = await _call(call_tool, device_id=device.id, dry_run=True)
+    affects = dry["affects"]
+    flags = {row["entity_id"]: row.get("disabled") for row in affects["renames"]}
+    assert flags == {ip.entity_id: None, rssi.entity_id: True}
+    assert affects["used_by"] == []
+    follows = affects["follows_by_itself"]
+    assert [(row["id"], row["uses"]) for row in follows] == [
+        ("automation.by_registry_id", [ip.entity_id])
+    ]
+
+    done = await _call(call_tool, device_id=device.id)
+    assert [row.get("disabled") for row in done["result"]["renamed"]] == [None, True]

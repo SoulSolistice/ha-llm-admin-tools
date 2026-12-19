@@ -3,7 +3,9 @@
 This is what Recreate entity IDs on a device page does: core works out each ID from
 the area, the device and the entity's name as they are now. Like that button, it
 changes no automation, script, scene or dashboard that uses an old ID, so a dry run
-lists those, for the client to change one by one.
+lists those, for the client to change one by one. What names an entity by the ID of
+its registry entry, as a device trigger, condition or action does, follows by itself,
+and is listed apart so that nobody goes to change it.
 """
 
 from collections.abc import Mapping
@@ -25,7 +27,9 @@ _NOT_CHANGED = (
     "Nothing that uses an old entity ID is changed, as with the button in Home "
     "Assistant. Change each place in used_by with write_definition, write_dashboard "
     "or write_yaml_file, then check with find_references that nothing names an old "
-    "ID. History and statistics follow by themselves."
+    "ID. What follows_by_itself lists names an entity by the ID of its registry "
+    "entry, as a device trigger, condition or action does: it keeps working, and "
+    "find_references still lists it. History and statistics follow by themselves."
 )
 
 
@@ -39,8 +43,8 @@ class RecreateEntityIdsTool(WriteTool):
         "Assistant would make for them now from their area, device and name, as "
         "Recreate entity IDs on a device page does. Entities whose ID is that already "
         "are left alone. Like that button, nothing that uses an old ID changes: "
-        "dry_run lists the new IDs, and in affects what names the old ones, to fix "
-        "afterwards."
+        "dry_run lists the new IDs, marking those of disabled entities, and in affects "
+        "what names the old ones, to fix afterwards, apart from what follows by itself."
     )
     subjects = ("entities",)
     parameters = probatio.Schema(
@@ -96,6 +100,7 @@ class RecreateEntityIdsTool(WriteTool):
         registry = er.async_get(hass)
         entries = self._entries(hass, args)
         renames: dict[str, str] = {}
+        by_old_id: dict[str, er.RegistryEntry] = {}
         kept: list[str] = []
         # As core does for its button: each new ID is taken for those after it.
         reserved: set[str] = set()
@@ -111,6 +116,7 @@ class RecreateEntityIdsTool(WriteTool):
                 kept.append(entry.entity_id)
             else:
                 renames[entry.entity_id] = new_id
+                by_old_id[entry.entity_id] = entry
 
         commands = [
             self.core_command(
@@ -122,8 +128,14 @@ class RecreateEntityIdsTool(WriteTool):
             for old_id, new_id in renames.items()
         ]
         user_id = llm_context.context.user_id if llm_context.context else None
+        # A disabled entity is renamed too, as the button does, but has no state, so
+        # its ID is nowhere else to be seen.
         listed = [
-            {"entity_id": old_id, "new_entity_id": new_id}
+            {
+                "entity_id": old_id,
+                "new_entity_id": new_id,
+                **({"disabled": True} if by_old_id[old_id].disabled_by else {}),
+            }
             for old_id, new_id in renames.items()
         ]
 
@@ -141,10 +153,16 @@ class RecreateEntityIdsTool(WriteTool):
             used_by = await hass.async_add_executor_job(
                 find_uses, sources, {old_id: old_id for old_id in renames}
             )
+            follows = await hass.async_add_executor_job(
+                find_uses,
+                sources,
+                {entry.id.lower(): old_id for old_id, entry in by_old_id.items()},
+            )
             return {
                 "renames": listed,
                 **({"kept": kept} if kept else {}),
                 "used_by": used_by,
+                **({"follows_by_itself": follows} if follows else {}),
                 **({"not_checked": sources.not_checked} if sources.not_checked else {}),
                 "how_found": HOW_FOUND,
                 "note": _NOT_CHANGED,
