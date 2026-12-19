@@ -263,6 +263,12 @@
     "yaml_invalid": {
       "message": "The content is not valid YAML: {problem}."
     },
+    "recreate_needs_target": {
+      "message": "Give device_id, or entity_ids."
+    },
+    "recreate_too_many": {
+      "message": "More than {limit} entities at once. Name them in parts with entity_ids."
+    },
     "yaml_alias_refused": {
       "message": "The alias {alias} on line {line} is refused in what a client writes. Write out what its anchor holds instead."
     },

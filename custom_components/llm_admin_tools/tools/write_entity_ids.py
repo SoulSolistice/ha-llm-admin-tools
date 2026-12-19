@@ -1,0 +1,159 @@
+"""Give entities the entity IDs Home Assistant would make for them now.
+
+This is what Recreate entity IDs on a device page does: core works out each ID from
+the area, the device and the entity's name as they are now. Like that button, it
+changes no automation, script, scene or dashboard that uses an old ID, so a dry run
+lists those, for the client to change one by one.
+"""
+
+from collections.abc import Mapping
+from typing import Any, override
+
+import probatio
+
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er, llm
+
+from ..errors import invalid_input
+from ..policy.limits import MAX_RECREATED_ENTITY_IDS
+from ..queries.references import HOW_FOUND, async_read_sources, find_uses
+from .params import TEXT
+from .references import readable_sources
+from .write_base import WRITE_PARAMS, WritePlan, WriteTool
+
+_NOT_CHANGED = (
+    "Nothing that uses an old entity ID is changed, as with the button in Home "
+    "Assistant. Change each place in used_by with write_definition, write_dashboard "
+    "or write_yaml_file, then check with find_references that nothing names an old "
+    "ID. History and statistics follow by themselves."
+)
+
+
+class RecreateEntityIdsTool(WriteTool):
+    """Recreate the entity IDs of a device, or of some entities."""
+
+    name = "recreate_entity_ids"
+    title = "Recreate entity IDs"
+    description = (
+        "Give the entities of a device, or the entities named, the entity ID Home "
+        "Assistant would make for them now from their area, device and name, as "
+        "Recreate entity IDs on a device page does. Entities whose ID is that already "
+        "are left alone. Like that button, nothing that uses an old ID changes: "
+        "dry_run lists the new IDs, and in affects what names the old ones, to fix "
+        "afterwards."
+    )
+    subjects = ("entities",)
+    parameters = probatio.Schema(
+        {
+            probatio.Exclusive(
+                "device_id", "which", description="All entities of this device."
+            ): TEXT,
+            probatio.Exclusive(
+                "entity_ids", "which", description="These entities instead."
+            ): probatio.All(
+                [TEXT], probatio.Length(min=1, max=MAX_RECREATED_ENTITY_IDS)
+            ),
+            **WRITE_PARAMS,
+        }
+    )
+
+    def _entries(
+        self, hass: HomeAssistant, args: Mapping[str, Any]
+    ) -> list[er.RegistryEntry]:
+        """Return the registry entries to recreate, each one a client may change."""
+        if self.writes.reading_restricted:
+            # Core makes an ID unique against every entity, so a new ID ending in _2
+            # would tell that something hidden has the one without.
+            raise invalid_input("unavailable_while_hidden", what=self.name)
+        registry = er.async_get(hass)
+        if "device_id" in args:
+            device = self.writes.require_device(args["device_id"])
+            self.writes.require_device_members_writable(device)
+            entries = er.async_entries_for_device(
+                registry, device.id, include_disabled_entities=True
+            )
+        elif "entity_ids" in args:
+            entries = []
+            for raw in dict.fromkeys(args["entity_ids"]):
+                entity_id = raw.strip().lower()
+                self.writes.require_existing_entity(entity_id)
+                if (entry := registry.async_get(entity_id)) is None:
+                    raise invalid_input("entity_not_registered", entity_id=entity_id)
+                entries.append(entry)
+        else:
+            raise invalid_input("recreate_needs_target")
+        if len(entries) > MAX_RECREATED_ENTITY_IDS:
+            raise invalid_input(
+                "recreate_too_many", limit=str(MAX_RECREATED_ENTITY_IDS)
+            )
+        return entries
+
+    @override
+    async def async_plan(
+        self, hass: HomeAssistant, args: Mapping[str, Any], llm_context: llm.LLMContext
+    ) -> WritePlan:
+        """Work out each new ID the way core does, and what names the old ones."""
+        registry = er.async_get(hass)
+        entries = self._entries(hass, args)
+        renames: dict[str, str] = {}
+        kept: list[str] = []
+        # As core does for its button: each new ID is taken for those after it.
+        reserved: set[str] = set()
+        for entry in entries:
+            new_id = registry.async_regenerate_entity_id(
+                entry, reserved_entity_ids=reserved
+            )
+            reserved.add(new_id)
+            if new_id == entry.entity_id:
+                continue
+            # An entity may not take an ID the owner protects.
+            if new_id in self.writes.settings.protected_entities:
+                kept.append(entry.entity_id)
+            else:
+                renames[entry.entity_id] = new_id
+
+        commands = [
+            self.core_command(
+                hass,
+                llm_context,
+                "config/entity_registry/update",
+                {"entity_id": old_id, "new_entity_id": new_id},
+            )
+            for old_id, new_id in renames.items()
+        ]
+        user_id = llm_context.context.user_id if llm_context.context else None
+        listed = [
+            {"entity_id": old_id, "new_entity_id": new_id}
+            for old_id, new_id in renames.items()
+        ]
+
+        async def async_apply() -> dict[str, Any]:
+            # One at a time: a client told this failed can run it again, and what
+            # was renamed already then counts as done.
+            for run in commands:
+                await run()
+            return {"renamed": listed, **({"kept": kept} if kept else {})}
+
+        async def async_affects() -> dict[str, Any]:
+            sources = await async_read_sources(
+                hass, self.exposure, user_id, **readable_sources(self.exposure)
+            )
+            used_by = await hass.async_add_executor_job(
+                find_uses, sources, {old_id: old_id for old_id in renames}
+            )
+            return {
+                "renames": listed,
+                **({"kept": kept} if kept else {}),
+                "used_by": used_by,
+                **({"not_checked": sources.not_checked} if sources.not_checked else {}),
+                "how_found": HOW_FOUND,
+                "note": _NOT_CHANGED,
+            }
+
+        target = args.get("device_id") or f"{len(entries)} entities"
+        return WritePlan(
+            summary=f"recreate entity IDs of {target}: {len(renames)} renamed",
+            apply=async_apply,
+            affects=async_affects,
+            warnings=() if renames else ("Every entity has its ID already.",),
+        )

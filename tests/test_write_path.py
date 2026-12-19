@@ -87,7 +87,7 @@ async def test_enabled_tools_do_not_enable_changes(
         ("automations", {"write_definition"}),
         ("scripts", {"write_definition"}),
         ("scenes", {"write_definition"}),
-        ("entities", {"update_entity"}),
+        ("entities", {"update_entity", "recreate_entity_ids"}),
         ("devices", {"update_device"}),
         ("areas", {"write_registry_item"}),
         ("floors", {"write_registry_item"}),

@@ -23,6 +23,7 @@ from .write_computed_helpers import WriteComputedHelperTool
 from .write_config_entries import ManageConfigEntryTool
 from .write_dashboards import WriteDashboardTool
 from .write_definitions import WriteDefinitionTool
+from .write_entity_ids import RecreateEntityIdsTool
 from .write_helpers import WriteHelperTool
 from .write_registries import (
     UpdateDeviceTool,
@@ -96,6 +97,12 @@ _TASKS = (
             ManageConfigEntryTool,
         ),
         "Use dry_run first: it says what would happen, and what a removal affects.",
+    ),
+    _Task(
+        "Give entities the IDs Home Assistant would make now, then fix what uses them",
+        (RecreateEntityIdsTool, FindReferencesTool),
+        "Use dry_run first: affects lists what names each old ID, which does not "
+        "change by itself.",
     ),
     _Task(
         "Edit a YAML file, such as a package, templates.yaml or a blueprint",

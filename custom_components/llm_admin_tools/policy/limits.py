@@ -73,6 +73,8 @@ MAX_YAML_FILE_CHARACTERS = 90_000
 MAX_YAML_FILES_LISTED = 500
 # What a failed configuration check quotes; it can find far more after one mistake.
 MAX_YAML_CHECK_ERRORS = 5
+# Entity IDs recreated in one change; a robot vacuum alone can have a hundred and more.
+MAX_RECREATED_ENTITY_IDS = 200
 
 # Above this, a service is described without the options of its fields.
 MAX_SERVICE_DESCRIPTION_CHARACTERS = 4000

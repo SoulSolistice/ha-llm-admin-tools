@@ -438,6 +438,7 @@ These cover what Home Assistant's API has no tool for:
 | `list_definitions`, `get_definition`, `write_definition` | Read and write automations, scripts and scenes, within the [checks above](#what-can-be-changed) |
 | `list_repairs`, in `get_health_report` too | What is listed as broken, the most severe first |
 | `update_entity`, `update_device`, `write_registry_item` | Tidy up names, areas, floors, labels and categories |
+| `recreate_entity_ids` | Recreate entity IDs, as on a device page, for a device or a list of entities, with what still names each old ID |
 | `list_helpers`, `write_helper` | Counters, input helpers, persons, schedules, tags, timers and zones |
 | `write_computed_helper` | Derivative, filter, integral, min/max, statistics, threshold, trend and utility meter helpers, made through their forms. Template, group and history stats helpers are left out, as their templates or members could get around what is hidden. |
 | `list_dashboards`, `get_dashboard`, `write_dashboard` | Read and write dashboards |
@@ -736,6 +737,7 @@ classes, and to the data that helpers, scenes and dashboards store. See
 | `find_services` | Only reads: what the allowed services do and which fields they take | Services |
 | `write_definition` | Create, replace or delete an automation, script or scene | Automations, Scripts, Scenes |
 | `update_entity` | Change a registry entry: name, area, labels, disabled, hidden | Entities |
+| `recreate_entity_ids` | Give the entities of a device, or those named, the IDs Home Assistant would make now, as Recreate entity IDs does. Like that button it changes nothing that uses an old ID: `dry_run` lists what does. Refused while anything is hidden, as an ID made unique with `_2` would tell that something hidden has the one without | Entities |
 | `update_device` | Change a device: name, area, labels, disabled | Devices |
 | `write_registry_item` | Create, change or delete an area, floor, label or category | Areas, Floors, Labels, Categories |
 | `write_helper` | Create, change or delete a helper or person | Helpers, Persons |

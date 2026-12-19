@@ -24,6 +24,7 @@ from .write_computed_helpers import WriteComputedHelperTool
 from .write_config_entries import ManageConfigEntryTool
 from .write_dashboards import WriteDashboardTool
 from .write_definitions import WriteDefinitionTool
+from .write_entity_ids import RecreateEntityIdsTool
 from .write_helpers import WriteHelperTool
 from .write_registries import (
     UpdateDeviceTool,
@@ -63,6 +64,7 @@ WRITE_TOOL_CLASSES: tuple[type[WriteTool], ...] = (
     CallServiceTool,
     WriteDefinitionTool,
     UpdateEntityTool,
+    RecreateEntityIdsTool,
     UpdateDeviceTool,
     WriteRegistryItemTool,
     WriteHelperTool,
