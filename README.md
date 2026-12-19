@@ -147,7 +147,10 @@ Home Assistant. The same applies to anything nested more than 32 levels deep.
 
 Searching and filtering only look at what a client would be shown, so a withheld value
 cannot be found by guessing it. Searching for `**REDACTED**` finds where one is. A request
-containing `**REDACTED**` is refused, because saving it would overwrite the real value.
+containing `**REDACTED**` is refused, because saving it would overwrite the real value. To
+change something next to a withheld value, a client changes only part of it: `patch` for an
+automation, script, scene or dashboard, `edit` for a YAML file. The rest, withheld values
+included, stays as it is. You can also turn on [Keep withheld values](#keep-withheld-values).
 
 ### What is hidden
 
@@ -213,6 +216,8 @@ Under **Changes**. Nothing can be changed until you choose something here.
 | Allow deleting | Off | Without this, deleting is refused everywhere. |
 | Allow templates | Off | See [templates](#templates). |
 | Allow custom cards on dashboards | Off | See [dashboards](#dashboards). |
+| Keep withheld values when a client writes back what it read | Off | See [keep withheld values](#keep-withheld-values). |
+| Check only what changes in a YAML file | Off | See [YAML files](#yaml-files). |
 | YAML files a client may edit | The usual files | Only counts once YAML files are allowed above. See [YAML files](#yaml-files). |
 | Allowed services | None | `light` allows all services of the domain, `light.turn_on` only that one. `*` allows every domain's services, but still not `homeassistant`, `hassio` or those that are never allowed. |
 | Protect domains, entities, areas, labels, integrations | None | A client can see these and what is in them, but not change them. |
@@ -287,11 +292,27 @@ refused, regardless of this setting.
 > job at hand and off again afterwards. Turning it off does not affect what was written
 > while it was on: those definitions keep running, and their traces stay readable.
 
+### Keep withheld values
+
+A client is shown `**REDACTED**` in place of a withheld value, such as the webhook ID of an
+automation, so it cannot write the whole thing back. With **Keep withheld values** on, it
+can send `**REDACTED**` back where it was shown it, and the value stored there is kept as it
+was. In `write_definition` and `write_dashboard` the marker must stand in the same place, with
+the same text around it. In `write_yaml_file` it must stand in a line exactly as the client
+was shown it, and that line may move within the file. A marker anywhere else is refused, and
+the client still never sees the value.
+
+> **Warning**: a template or an action that the client changes next to the value could pass
+> it on, for example in a notification. This protects less than leaving it off. `patch` and
+> `edit` keep withheld values without it.
+
 ### YAML files
 
 With **YAML files** selected under what can be changed, a client can read and write the YAML
 files you list: `read_yaml_file` lists and reads them, comments and all, and
-`write_yaml_file` writes one back whole. The list starts with the usual files:
+`write_yaml_file` writes one back whole, or with `edit` changes only some text. An edit is
+found in the file as the client was shown it, and a line holding a withheld value cannot be
+edited, but stays as it is. The list starts with the usual files:
 `configuration.yaml`, `automations.yaml`, `scripts.yaml`, `scenes.yaml`, `templates.yaml`,
 `template.yaml`, `sensors.yaml`, `binary_sensors.yaml`, `groups.yaml`, `packages/` and
 `blueprints/`. Remove what you do not want. A path ending in `/` covers the folder and
@@ -311,7 +332,11 @@ What a client writes in a file is held to the same choices as everything else:
   those that reach outside, run commands or hold credentials. A key such as
   `automation manual:` counts as its domain.
 - **Each part is checked like `write_definition` checks a definition**: allowed services
-  only, every entity it acts on, and templates only if allowed.
+  only, every entity it acts on, and templates only if allowed. By default that is every
+  automation, script and helper in a domain that changes, so a package holding one of yours
+  that uses a service a client may not use cannot change in that domain at all. With **Check
+  only what changes in a YAML file** on, only what is new or changed is checked: yours stays
+  as it is beside the change, and the client still cannot change it or add one like it.
 - **A tag such as `!secret`, `!include` or `!env_var` may only stay where it is**, on a key
   as on a value. What it pulls in is not checked, so `state: !secret password` would show a
   secret, and so would a helper named `!secret password:`. A blueprint may use `!input`.
@@ -356,7 +381,9 @@ What a client writes in a file is held to the same choices as everything else:
    and the result hold the ID of the context the change ran in, by which the logbook, and
    from 2026.11 Action history, know what it called.
 6. **The result includes the previous state**, where that is cheap to get, so a client can
-   undo the change. If that or the result is too long to return, `before_left_out`,
+   undo the change, and a `diff` of what changes: changed lines of a file, or changed values
+   of a configuration by the path that leads to them. Both sides are withheld first, so a
+   diff never shows what the result would not. If that or the result is too long to return, `before_left_out`,
    `affects_left_out` or `result_left_out` says so, because a client told that a completed
    change had failed would make it again. Service calls carry the caller's identity, so the
    logbook, and from 2026.11 Action history, show who made them.
@@ -418,7 +445,8 @@ answers with full listings, or leaves the client to write a template.
 | `get_capabilities` | Finding out by trial and error what exists, what works and what is allowed. It also gives which tool to use for what, and the current time, which requests for history depend on. |
 | `get_health_report` | Separate rounds through repairs, integrations, entities, logs and traces. It says what is wrong in one short answer, and what it could not look at. |
 | `summarize_log` | Reading the log. It returns one line per kind of record, with how often and when. |
-| `find_references` | Reading every automation, script, dashboard and panel setting to learn what names an entity, or what names an entity that no longer exists. |
+| `find_references` | Reading every automation, script, dashboard, panel setting, the Energy dashboard, helper, person and YAML file to learn what names an entity, or what names an entity that no longer exists. It also names what is set up here and may name entity IDs where nothing here can look, such as InfluxDB, HomeKit, ESPHome or a Node-RED add-on. |
+| `replace_references` | Rewriting each place that names an old entity ID by hand. Given old and new IDs, it changes every place it may, each as its own tool would, and lists the rest with why. |
 | `list_entities`, `get_entity`, `get_entity_history` | Attributes and states that nobody asked for. Lists leave out config, diagnostic and hidden entities, attributes are cut to about 2000 characters, and a busy numeric sensor returns about 100 buckets across the whole window. A client is told what was left out, and can ask for it. |
 
 History stays cheap for Home Assistant too. Where a sensor has statistics, those are used,
@@ -438,7 +466,7 @@ These cover what Home Assistant's API has no tool for:
 | `list_definitions`, `get_definition`, `write_definition` | Read and write automations, scripts and scenes, within the [checks above](#what-can-be-changed) |
 | `list_repairs`, in `get_health_report` too | What is listed as broken, the most severe first |
 | `update_entity`, `update_device`, `write_registry_item` | Tidy up names, areas, floors, labels and categories |
-| `recreate_entity_ids` | Recreate entity IDs, as on a device page, for a device or a list of entities, with what still names each old ID |
+| `recreate_entity_ids`, `replace_references` | Recreate entity IDs, as on a device page, for one device, several or a list of entities, with what still names each old ID, then point all of that at the new IDs |
 | `list_helpers`, `write_helper` | Counters, input helpers, persons, schedules, tags, timers and zones |
 | `write_computed_helper` | Derivative, filter, integral, min/max, statistics, threshold, trend and utility meter helpers, made through their forms. Template, group and history stats helpers are left out, as their templates or members could get around what is hidden. |
 | `list_dashboards`, `get_dashboard`, `write_dashboard` | Read and write dashboards, and the settings of the Overview page and other panels |
@@ -672,12 +700,15 @@ administrator, and an administrator can do all of the above.
 
 ### Reports are hints
 
-- `affects` and `find_references` find IDs in the text of what they are allowed to read.
-  They miss an ID that a template assembles, anything reached through an area or label, and
-  helpers, groups, template entities, people and the Energy dashboard that read it.
-  Dashboards include the settings of panels, such as the Overview favorites. An empty list does not prove that
-  nothing breaks. With `get_definition` or `get_dashboard` turned off, `not_checked` lists
-  what was not examined.
+- `affects` and `find_references` find IDs in the text of what they are allowed to read:
+  automations, scripts, scenes, dashboards with the settings of panels such as the Overview
+  favorites, the Energy dashboard, helpers set up in the UI, people, and the YAML files a
+  client may edit. YAML files are only read while that is allowed and nothing is hidden or
+  protected. They miss an ID that a template assembles and anything reached through an area
+  or label. Outside Home Assistant, they only name what may hold old IDs, under
+  `outside_home_assistant`. An empty list does not prove that nothing breaks. With
+  `get_definition` or `get_dashboard` turned off, or something that could not be read,
+  `not_checked` lists what was not examined.
 - Without a target, `find_references` gives likely candidates to check, not proof, because
   an ID made up by a custom card or chart can look like an entity ID. An entity or device
   the client may see is also found under a withheld key, because a removal needs to know
@@ -703,7 +734,7 @@ classes, and to the data that helpers, scenes and dashboards store. See
 
 | Tool | Purpose |
 | --- | --- |
-| `get_capabilities` | Which tool to use for what, what is available and restricted, and what can be requested beyond the limits. `sections` returns only some parts, such as `writes`. |
+| `get_capabilities` | Which tool to use for what, what is available and restricted, and what can be requested beyond the limits. `sections` returns only some parts, such as `writes`. It always gives the version of this integration and a fingerprint of its tools, which changes when they do, so a client can tell that its list of tools is out of date. |
 | `get_system_info` | Versions of Home Assistant, the frontend, Python, the operating system and any Supervisor, with the platform and running state |
 | `get_health_report` | What is wrong right now, in one short answer |
 | `list_repairs` | The repairs Home Assistant lists, the most severe first |
@@ -719,7 +750,7 @@ classes, and to the data that helpers, scenes and dashboards store. See
 | `get_definition` | The configuration of one automation, script or scene, with the entity ID of each entity a device trigger, condition or action names by its registry ID |
 | `get_automation_trace` | How an automation or script ran, step by step, where it stopped, and which run of a script a step started |
 | `get_action_history` | From 2026.11, which actions were called in up to about 7 days, by whom or what |
-| `find_references` | What names an entity or device, or up to 10 at once, or an entity that does not exist |
+| `find_references` | What names an entity or device, or up to 10 at once, or an entity that does not exist, and what outside may name them |
 | `list_helpers` | Counters, input helpers, persons, schedules, tags, timers and zones |
 | `list_dashboards` | Dashboards other than the default |
 | `get_dashboard` | The configuration of one dashboard, or with `home`, `security`, `maintenance`, `climate` or `light` the settings of that panel, such as the favorites of the Overview page |
@@ -736,17 +767,18 @@ classes, and to the data that helpers, scenes and dashboards store. See
 | --- | --- | --- |
 | `call_service` | Call an allowed service on entities named one by one | Services |
 | `find_services` | Only reads: what the allowed services do and which fields they take | Services |
-| `write_definition` | Create, replace or delete an automation, script or scene | Automations, Scripts, Scenes |
+| `write_definition` | Create, replace, patch or delete an automation, script or scene | Automations, Scripts, Scenes |
 | `update_entity` | Change a registry entry: name, area, labels, disabled, hidden | Entities |
-| `recreate_entity_ids` | Give the entities of a device, or those named, the IDs Home Assistant would make now, as Recreate entity IDs does. Like that button it changes nothing that uses an old ID: `dry_run` lists what does, apart from what names an entity by its registry entry and follows by itself, and marks the entities that are disabled. Refused while anything is hidden, as an ID made unique with `_2` would tell that something hidden has the one without | Entities |
+| `recreate_entity_ids` | Give the entities of a device, of several devices, or those named, the IDs Home Assistant would make now, as Recreate entity IDs does. With `device_ids` no two entities take one ID. Beyond 200 entities it changes one part per call, from `offset`. Like that button it changes nothing that uses an old ID: `dry_run` lists what does, apart from what names an entity by its registry entry and follows by itself, and marks the entities that are disabled. Refused while anything is hidden, as an ID made unique with `_2` would tell that something hidden has the one without | Entities |
+| `replace_references` | Point every place that names old entity IDs at the new ones: automations, scripts and scenes the UI can edit, dashboards and panel settings, the Energy dashboard, helpers set up in the UI, people and YAML files. Each place changes as its own tool would change it, with its checks and subject, and counts as one change | Any of Automations, Scripts, Scenes, Dashboards, Helpers, Persons, YAML files |
 | `update_device` | Change a device: name, area, labels, disabled | Devices |
 | `write_registry_item` | Create, change or delete an area, floor, label or category | Areas, Floors, Labels, Categories |
 | `write_helper` | Create, change or delete a helper or person | Helpers, Persons |
 | `write_computed_helper` | Create, change or delete a helper computed from other entities | Helpers |
-| `write_dashboard` | Change what is on a dashboard, the dashboard itself, or the settings of a panel such as the favorites of the Overview page | Dashboards |
+| `write_dashboard` | Change what is on a dashboard, or only part of it with `patch_config`, the dashboard itself, or the settings of a panel such as the favorites of the Overview page | Dashboards |
 | `manage_config_entry` | Reload, enable, disable, rename or delete an integration entry | Integration entries |
 | `read_yaml_file` | Only reads: list the YAML files a client may edit, or read one | YAML files |
-| `write_yaml_file` | Create, replace or delete a listed YAML file, such as a package or a blueprint | YAML files |
+| `write_yaml_file` | Create, replace, edit or delete a listed YAML file, such as a package or a blueprint | YAML files |
 
 </details>
 
