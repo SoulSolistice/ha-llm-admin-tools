@@ -32,7 +32,9 @@ from ..const import (
     CONF_WRITE_ALLOW_CUSTOM_CARDS,
     CONF_WRITE_ALLOW_DELETE,
     CONF_WRITE_ALLOW_TEMPLATES,
+    CONF_WRITE_KEEP_WITHHELD,
     CONF_WRITE_SUBJECTS,
+    CONF_WRITE_YAML_CHANGED_ONLY,
     CONF_WRITE_YAML_PATHS,
 )
 from .limits import MIN_WITHHELD_TEXT_LENGTH
@@ -112,6 +114,12 @@ class WriteSettings:
     allow_templates: bool = False
     # Custom cards run their own code in the browser of whoever opens a dashboard.
     allow_custom_cards: bool = False
+    # A client may send back what it was shown withheld, where it was shown, to keep
+    # the value there. A changed template could then pass that value on.
+    keep_withheld: bool = False
+    # A YAML file is checked only for the definitions in it that change, so one the
+    # owner wrote with what a client may not use can stay beside a change.
+    yaml_check_changed_only: bool = False
     # A domain such as light, or one service such as light.turn_on.
     allowed_services: frozenset[str] = frozenset()
     # Files, and folders ending in /, relative to the configuration. They only count
@@ -136,6 +144,8 @@ class WriteSettings:
             allow_delete=options.get(CONF_WRITE_ALLOW_DELETE, False),
             allow_templates=options.get(CONF_WRITE_ALLOW_TEMPLATES, False),
             allow_custom_cards=options.get(CONF_WRITE_ALLOW_CUSTOM_CARDS, False),
+            keep_withheld=options.get(CONF_WRITE_KEEP_WITHHELD, False),
+            yaml_check_changed_only=options.get(CONF_WRITE_YAML_CHANGED_ONLY, False),
             allowed_services=frozenset(
                 entry.strip().lower()
                 for entry in options.get(CONF_ALLOWED_SERVICES, ())

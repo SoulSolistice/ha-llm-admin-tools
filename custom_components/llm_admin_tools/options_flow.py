@@ -59,7 +59,9 @@ from .const import (
     CONF_WRITE_ALLOW_CUSTOM_CARDS,
     CONF_WRITE_ALLOW_DELETE,
     CONF_WRITE_ALLOW_TEMPLATES,
+    CONF_WRITE_KEEP_WITHHELD,
     CONF_WRITE_SUBJECTS,
+    CONF_WRITE_YAML_CHANGED_ONLY,
     CONF_WRITE_YAML_PATHS,
 )
 from .policy.limits import MIN_WITHHELD_TEXT_LENGTH
@@ -363,6 +365,12 @@ class LlmAdminToolsOptionsFlow(OptionsFlowWithReload):
             ): BooleanSelector(),
             probatio.Optional(
                 CONF_WRITE_ALLOW_CUSTOM_CARDS, default=False
+            ): BooleanSelector(),
+            probatio.Optional(
+                CONF_WRITE_KEEP_WITHHELD, default=False
+            ): BooleanSelector(),
+            probatio.Optional(
+                CONF_WRITE_YAML_CHANGED_ONLY, default=False
             ): BooleanSelector(),
             _list_field(CONF_ALLOWED_SERVICES): SelectSelector(
                 SelectSelectorConfig(

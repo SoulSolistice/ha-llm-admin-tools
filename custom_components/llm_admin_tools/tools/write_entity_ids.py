@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er, llm
 
 from ..errors import invalid_input
-from ..policy.limits import MAX_RECREATED_ENTITY_IDS
+from ..policy.limits import MAX_RECREATED_DEVICES, MAX_RECREATED_ENTITY_IDS
 from ..queries.outside import outside_consumers
 from ..queries.references import HOW_FOUND, async_read_sources, find_uses
 from .params import TEXT
@@ -40,12 +40,16 @@ class RecreateEntityIdsTool(WriteTool):
     name = "recreate_entity_ids"
     title = "Recreate entity IDs"
     description = (
-        "Give the entities of a device, or the entities named, the entity ID Home "
-        "Assistant would make for them now from their area, device and name, as "
-        "Recreate entity IDs on a device page does. Entities whose ID is that already "
-        "are left alone. Like that button, nothing that uses an old ID changes: "
-        "dry_run lists the new IDs, marking those of disabled entities, and in affects "
-        "what names the old ones, to fix afterwards, apart from what follows by itself."
+        "Give the entities of a device, of several devices, or the entities named, "
+        "the entity ID Home Assistant would make for them now from their area, "
+        "device and name, as Recreate entity IDs on a device page does. Entities "
+        "whose ID is that already are left alone. With device_ids no two entities "
+        "take one ID, which separate calls cannot tell in a dry run. Beyond "
+        f"{MAX_RECREATED_ENTITY_IDS} entities, each call takes the next part from "
+        "offset, which the result gives as next_offset. Like that button, nothing "
+        "that uses an old ID changes: dry_run lists the new IDs, marking those of "
+        "disabled entities, and in affects what names the old ones, to fix "
+        "afterwards with replace_references, apart from what follows by itself."
     )
     subjects = ("entities",)
     parameters = probatio.Schema(
@@ -54,10 +58,18 @@ class RecreateEntityIdsTool(WriteTool):
                 "device_id", "which", description="All entities of this device."
             ): TEXT,
             probatio.Exclusive(
+                "device_ids", "which", description="All entities of these devices."
+            ): probatio.All([TEXT], probatio.Length(min=1, max=MAX_RECREATED_DEVICES)),
+            probatio.Exclusive(
                 "entity_ids", "which", description="These entities instead."
             ): probatio.All(
                 [TEXT], probatio.Length(min=1, max=MAX_RECREATED_ENTITY_IDS)
             ),
+            probatio.Optional(
+                "offset",
+                description="Where the part to change starts, from next_offset.",
+                default=0,
+            ): probatio.All(int, probatio.Range(min=0)),
             **WRITE_PARAMS,
         }
     )
@@ -71,12 +83,21 @@ class RecreateEntityIdsTool(WriteTool):
             # would tell that something hidden has the one without.
             raise invalid_input("unavailable_while_hidden", what=self.name)
         registry = er.async_get(hass)
-        if "device_id" in args:
-            device = self.writes.require_device(args["device_id"])
-            self.writes.require_device_members_writable(device)
-            entries = er.async_entries_for_device(
-                registry, device.id, include_disabled_entities=True
-            )
+        if "device_id" in args or "device_ids" in args:
+            entries = []
+            for device_id in dict.fromkeys(
+                args.get("device_ids") or [args["device_id"]]
+            ):
+                device = self.writes.require_device(device_id)
+                self.writes.require_device_members_writable(device)
+                # By the ID of their registry entry, which a new entity ID leaves as
+                # it is, so that each part is the same from one call to the next.
+                entries += sorted(
+                    er.async_entries_for_device(
+                        registry, device.id, include_disabled_entities=True
+                    ),
+                    key=lambda entry: entry.id,
+                )
         elif "entity_ids" in args:
             entries = []
             for raw in dict.fromkeys(args["entity_ids"]):
@@ -87,10 +108,6 @@ class RecreateEntityIdsTool(WriteTool):
                 entries.append(entry)
         else:
             raise invalid_input("recreate_needs_target")
-        if len(entries) > MAX_RECREATED_ENTITY_IDS:
-            raise invalid_input(
-                "recreate_too_many", limit=str(MAX_RECREATED_ENTITY_IDS)
-            )
         return entries
 
     @override
@@ -103,14 +120,19 @@ class RecreateEntityIdsTool(WriteTool):
         renames: dict[str, str] = {}
         by_old_id: dict[str, er.RegistryEntry] = {}
         kept: list[str] = []
+        # Each part is worked out with all before and after it, so that each call
+        # gives an entity the ID a single call for all of them would give it.
+        offset: int = args["offset"]
+        part = range(offset, offset + MAX_RECREATED_ENTITY_IDS)
+        next_offset = part.stop if part.stop < len(entries) else None
         # As core does for its button: each new ID is taken for those after it.
         reserved: set[str] = set()
-        for entry in entries:
+        for index, entry in enumerate(entries):
             new_id = registry.async_regenerate_entity_id(
                 entry, reserved_entity_ids=reserved
             )
             reserved.add(new_id)
-            if new_id == entry.entity_id:
+            if new_id == entry.entity_id or index not in part:
                 continue
             # An entity may not take an ID the owner protects.
             if new_id in self.writes.settings.protected_entities:
@@ -145,7 +167,11 @@ class RecreateEntityIdsTool(WriteTool):
             # was renamed already then counts as done.
             for run in commands:
                 await run()
-            return {"renamed": listed, **({"kept": kept} if kept else {})}
+            return {
+                "renamed": listed,
+                **({"kept": kept} if kept else {}),
+                **({"next_offset": next_offset} if next_offset else {}),
+            }
 
         async def async_affects() -> dict[str, Any]:
             sources = await async_read_sources(
@@ -162,6 +188,7 @@ class RecreateEntityIdsTool(WriteTool):
             return {
                 "renames": listed,
                 **({"kept": kept} if kept else {}),
+                **({"next_offset": next_offset} if next_offset else {}),
                 "used_by": used_by,
                 **({"follows_by_itself": follows} if follows else {}),
                 **({"not_checked": sources.not_checked} if sources.not_checked else {}),
@@ -174,7 +201,11 @@ class RecreateEntityIdsTool(WriteTool):
                 "note": _NOT_CHANGED,
             }
 
-        target = args.get("device_id") or f"{len(entries)} entities"
+        target = args.get("device_id") or (
+            f"{len(args['device_ids'])} devices"
+            if "device_ids" in args
+            else f"{len(entries)} entities"
+        )
         return WritePlan(
             summary=f"recreate entity IDs of {target}: {len(renames)} renamed",
             apply=async_apply,

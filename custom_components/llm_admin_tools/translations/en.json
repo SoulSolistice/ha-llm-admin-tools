@@ -176,6 +176,9 @@
     "yaml_edits_required": {
       "message": "edit needs edits: each old_text found once in the file, with its new_text."
     },
+    "withheld_not_matched": {
+      "message": "{where} holds **REDACTED** where you were not shown it, so no withheld value can be kept there. Send it back only where and as you were shown it."
+    },
     "redacted_value": {
       "message": "The request holds {marker}, which stands in for a value that was withheld. Saving it would destroy that value. Leave the field out, or state a new value."
     },
@@ -296,9 +299,6 @@
     "recreate_needs_target": {
       "message": "Give device_id, or entity_ids."
     },
-    "recreate_too_many": {
-      "message": "More than {limit} entities at once. Name them in parts with entity_ids."
-    },
     "yaml_alias_refused": {
       "message": "The alias {alias} on line {line} is refused in what a client writes. Write out what its anchor holds instead."
     },
@@ -417,6 +417,8 @@
           "protected_integrations": "Protect integrations",
           "protected_labels": "Protect labels",
           "write_allow_custom_cards": "Allow custom cards on dashboards (read the warning)",
+          "write_keep_withheld": "Keep withheld values when a client writes back what it read (read the warning)",
+          "write_yaml_check_changed_only": "Check only what changes in a YAML file (read the warning)",
           "write_allow_delete": "Allow deleting",
           "write_allow_templates": "Allow templates (read the warning)",
           "write_subjects": "What can be changed",
@@ -429,6 +431,8 @@
           "protected_entities": "A client can see these entities, but not change them.",
           "protected_integrations": "A client can see these and what they provide, but not change them. This integration, the MCP server and the Model Context Protocol integration can never be changed.",
           "protected_labels": "A client can see what has these labels, but not change it.",
+          "write_keep_withheld": "Warning: a client is shown **REDACTED** in place of a withheld value, such as the webhook ID of an automation, and cannot write the whole thing back. With this on, it can send **REDACTED** back where it was shown, and the value there is kept as it was: in the same place of an automation, script, scene or dashboard, or in the same line of a YAML file, which may then move within the file. The client still never sees the value. But a changed template or action next to it could pass the value on, for example in a notification, so this protects less than leaving it off. Changing part of a file or definition with edit or patch keeps withheld values without this.",
+          "write_yaml_check_changed_only": "Warning: without this, each automation, script or helper in a part of a YAML file that changes is checked as if the client wrote it, including those you wrote yourself, so a file that uses a service you did not allow cannot be changed at all. With this on, only what changes is checked: an automation that stays exactly as it was is left as it is, even if it does what a client may not. A client still cannot change it, nor add anything that does more than it may.",
           "write_allow_custom_cards": "Warning: a custom card is code that runs in the browser of whoever opens the dashboard, with that person's access, and some run text from their configuration as JavaScript. With this on, a client that is allowed to change dashboards can place such cards, and what they then do cannot be checked. Without it, a client cannot save a dashboard that holds one, including one you placed there yourself.",
           "write_allow_delete": "Without this, a client can create and change things, but deleting is refused everywhere.",
           "write_allow_templates": "Warning: a template can read anything in Home Assistant, including the values withheld under Redaction, and a client can then read the result back from a trace or a state. With this on, redaction no longer protects what a client wants to get at. It has no effect while anything is hidden: templates stay refused then.",

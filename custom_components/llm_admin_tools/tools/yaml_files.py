@@ -18,6 +18,8 @@ from ..policy.limits import (
     MAX_YAML_FILES_LISTED,
 )
 from ..policy.patching import TEXT_EDITS, apply_text_edits
+from ..policy.redaction import REDACTED
+from ..policy.withheld import restore_withheld_text
 from ..policy.writes import WritePolicy
 from ..policy.yaml_files import (
     YamlRole,
@@ -195,6 +197,29 @@ class WriteYamlFileTool(WriteTool):
     )
 
     @override
+    async def async_keep_withheld(
+        self, hass: HomeAssistant, args: Mapping[str, Any], llm_context: llm.LLMContext
+    ) -> tuple[Mapping[str, Any], int]:
+        """Keep the lines shown withheld as they are in the file now."""
+        if args["operation"] != "update" or "content" not in args:
+            raise invalid_input("redacted_value", marker=REDACTED)
+        _require_unrestricted(self.writes)
+        relative = normalize_yaml_path(args["path"])
+        full = resolve_yaml_path(
+            hass.config.config_dir, self.writes.settings.yaml_paths, relative
+        )
+        stored = await self._runtime.yaml_files.async_read(full)
+        if stored is None:
+            raise invalid_input("yaml_file_not_found", path=relative)
+        content, kept = await hass.async_add_executor_job(
+            restore_withheld_text,
+            args["content"],
+            stored,
+            self._runtime.redactor.scrub_text,
+        )
+        return {**args, "content": content}, kept
+
+    @override
     async def async_plan(
         self, hass: HomeAssistant, args: Mapping[str, Any], llm_context: llm.LLMContext
     ) -> WritePlan:
@@ -236,7 +261,13 @@ class WriteYamlFileTool(WriteTool):
         # Parsing a long file would hold up Home Assistant.
         before = await hass.async_add_executor_job(_load_before, before_text)
         after = await hass.async_add_executor_job(_load_after, text)
-        changed, unknown = check_yaml_change(self.writes, role, before, after)
+        changed, unknown = check_yaml_change(
+            self.writes,
+            role,
+            before,
+            after,
+            changed_only=self.writes.settings.yaml_check_changed_only,
+        )
         reload_domains = reload_domains_of(role, before, after, changed)
 
         warnings = []

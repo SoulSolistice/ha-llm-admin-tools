@@ -272,12 +272,34 @@ def _subject_of(domain: str, value: Any) -> str:
     raise invalid_input("yaml_domain_refused", domain=domain)
 
 
+def _changed_part(before: Any, after: Any) -> Any:
+    """Return what in a domain is new or changed: whole items, or whole keys.
+
+    An item that stays exactly as it was is left out, so that it is not checked again.
+    """
+    if isinstance(before, list) and isinstance(after, list):
+        return [item for item in after if item not in before]
+    if isinstance(before, Mapping) and isinstance(after, Mapping):
+        return {
+            key: value
+            for key, value in after.items()
+            if key not in before or before[key] != value
+        }
+    return after
+
+
 def check_yaml_change(
-    policy: WritePolicy, role: YamlRole, before: Any, after: Any
+    policy: WritePolicy,
+    role: YamlRole,
+    before: Any,
+    after: Any,
+    *,
+    changed_only: bool = False,
 ) -> tuple[list[str], list[str]]:
     """Raise unless a change to a file stays within what is allowed.
 
-    Return the domains it changes, and the entities it names that do not exist.
+    Return the domains it changes, and the entities it names that do not exist. With
+    changed_only, what stays exactly as it was in a domain is not checked again.
     """
     if role.kind == "blueprint":
         return _check_blueprint(policy, before, after)
@@ -301,8 +323,13 @@ def check_yaml_change(
                 policy.require_subject(_subject_of(domain, content[key]))
         policy.require_domain(domain)
         if key in new:
-            _check_pictures(new[key])
-            unknown.update(check_definition(policy, {domain: new[key]}))
+            checked = (
+                _changed_part(old.get(key, _MISSING), new[key])
+                if changed_only
+                else new[key]
+            )
+            _check_pictures(checked)
+            unknown.update(check_definition(policy, {domain: checked}))
     return sorted({base_domain(key) for key in changed}), sorted(unknown)
 
 

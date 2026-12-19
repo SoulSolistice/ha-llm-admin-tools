@@ -156,6 +156,16 @@ class WriteTool(BaseTool):
                 result[f"{key}_left_out"] = True
         return result
 
+    async def async_keep_withheld(
+        self, hass: HomeAssistant, args: Mapping[str, Any], llm_context: llm.LLMContext
+    ) -> tuple[Mapping[str, Any], int]:
+        """Return the request with each withheld value it was sent back with kept.
+
+        Only where the owner allows it, and only for a tool that can tell where a
+        value was withheld; any other refuses, as without the setting.
+        """
+        raise invalid_input("redacted_value", marker=REDACTED)
+
     @abstractmethod
     async def async_plan(
         self, hass: HomeAssistant, args: Mapping[str, Any], llm_context: llm.LLMContext
@@ -174,8 +184,11 @@ class WriteTool(BaseTool):
         # Saved as is, this would replace what was withheld with the marker for good.
         # A reason is not saved there, and may well quote what a client was shown.
         stated = {key: value for key, value in args.items() if key != "reason"}
+        kept = 0
         if _holds_redacted_value(stated):
-            raise invalid_input("redacted_value", marker=REDACTED)
+            if not self.writes.settings.keep_withheld:
+                raise invalid_input("redacted_value", marker=REDACTED)
+            args, kept = await self.async_keep_withheld(hass, args, llm_context)
 
         plan = await self.async_plan(hass, args, llm_context)
         outcome: dict[str, Any] = {
@@ -189,6 +202,7 @@ class WriteTool(BaseTool):
             # Once it is done, there is nothing left to report on.
             **({"affects": await plan.affects()} if plan.affects is not None else {}),
             **({"warnings": list(plan.warnings)} if plan.warnings else {}),
+            **({"kept_withheld": kept} if kept else {}),
         }
         if args["dry_run"]:
             return {"dry_run": True, **outcome}

@@ -12,6 +12,8 @@ from ..actions.definitions import EDITABLE_KINDS
 from ..errors import invalid_input
 from ..policy.definition_guard import check_definition
 from ..policy.patching import CONFIG_PATCH, apply_patch
+from ..policy.redaction import REDACTED
+from ..policy.withheld import restore_withheld
 from .params import TEXT
 from .write_base import WRITE_PARAMS, WritePlan, WriteTool
 
@@ -61,6 +63,24 @@ class WriteDefinitionTool(WriteTool):
     def subject_of(self, args: Mapping[str, Any]) -> str:
         """Return the subject of the kind being written."""
         return _SUBJECTS[args["kind"]]
+
+    @override
+    async def async_keep_withheld(
+        self, hass: HomeAssistant, args: Mapping[str, Any], llm_context: llm.LLMContext
+    ) -> tuple[Mapping[str, Any], int]:
+        """Keep withheld values where the stored definition has them."""
+        editor = self._runtime.definitions
+        if args["operation"] != "update" or "config" not in args or "id" not in args:
+            raise invalid_input("redacted_value", marker=REDACTED)
+        key = editor.resolve_key(args["kind"], args["id"])
+        entity_id = editor.entity_id(args["kind"], key)
+        stored = await editor.async_get(args["kind"], key)
+        if stored is None or (
+            entity_id is not None and not self.exposure.entity_allowed(entity_id)
+        ):
+            raise invalid_input("definition_not_found", definition_id=key)
+        config, kept = restore_withheld(args["config"], stored, self._runtime.redactor)
+        return {**args, "config": config}, kept
 
     @override
     async def async_plan(

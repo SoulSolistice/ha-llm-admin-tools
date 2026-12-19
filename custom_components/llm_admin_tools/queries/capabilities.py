@@ -127,6 +127,11 @@ def _yaml_files(settings: WriteSettings, *, restricted: bool) -> dict[str, Any]:
     return {
         "paths": sorted(settings.yaml_paths),
         "available": not restricted,
+        "checked": (
+            "only the automations, scripts and helpers that change"
+            if settings.yaml_check_changed_only
+            else "every automation, script and helper in a part of a file that changes"
+        ),
         "note": (
             "Refused while anything is hidden or protected: a file can set up and "
             "name anything."
@@ -163,6 +168,13 @@ def write_capabilities(
         "delete_allowed": settings.allow_delete,
         "templates_allowed": templates_allowed,
         "custom_cards_allowed": settings.allow_custom_cards,
+        "keep_withheld": (
+            "Send **REDACTED** back where you were shown it, and the value there is "
+            "kept, in write_definition, write_dashboard and write_yaml_file."
+            if settings.keep_withheld
+            else "Off: a request holding **REDACTED** is refused. Use patch or edit to "
+            "change the rest."
+        ),
         **(
             {"yaml_files": _yaml_files(settings, restricted=restricted)}
             if "yaml_files" in settings.subjects

@@ -188,9 +188,7 @@ async def test_refusals(
     assert await _refusal(call_tool, entity_ids=["sensor.state_only"]) == (
         "entity_not_registered"
     )
-    for index in range(201):
-        _entity(entity_registry, device, f"many{index}", f"many_{index}", f"M{index}")
-    assert await _refusal(call_tool, device_id=device.id) == "recreate_too_many"
+    _entity(entity_registry, device, "one", "old_one", "One")
 
     await apply_options(
         hass,
@@ -245,4 +243,70 @@ async def test_marks_disabled_and_lists_what_follows_by_itself(
     ]
 
     done = await _call(call_tool, device_id=device.id)
-    assert [row.get("disabled") for row in done["result"]["renamed"]] == [None, True]
+    assert {
+        row["entity_id"]: row.get("disabled") for row in done["result"]["renamed"]
+    } == {ip.entity_id: None, rssi.entity_id: True}
+
+
+@pytest.mark.usefixtures("core")
+async def test_many_entities_change_in_parts(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    call_tool: CallTool,
+    device: dr.DeviceEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Beyond what one call changes, the next call goes on from next_offset."""
+    await apply_options(hass, init_integration, write_subjects=["entities"])
+    for index in range(203):
+        _entity(entity_registry, device, f"many{index}", f"many_{index}", f"M{index}")
+    dry = await _call(call_tool, device_id=device.id, dry_run=True)
+    assert len(dry["affects"]["renames"]) == 200
+    assert dry["affects"]["next_offset"] == 200
+
+    first = await _call(call_tool, device_id=device.id)
+    assert first["result"]["next_offset"] == 200
+    rest = await _call(call_tool, device_id=device.id, offset=200)
+    assert len(rest["result"]["renamed"]) == 3
+    assert "next_offset" not in rest["result"]
+    again = await _call(call_tool, device_id=device.id, dry_run=True)
+    assert again["affects"]["renames"] == []
+
+
+@pytest.mark.usefixtures("core")
+async def test_devices_together_take_no_id_twice(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    call_tool: CallTool,
+    device: dr.DeviceEntry,
+    entity_registry: er.EntityRegistry,
+) -> None:
+    """Two devices that would make the same ID are told apart in one dry run."""
+    device_registry = dr.async_get(hass)
+    await apply_options(hass, init_integration, write_subjects=["entities"])
+    source = MockConfigEntry(domain="test")
+    source.add_to_hass(hass)
+    twin = device_registry.async_get_or_create(
+        config_entry_id=source.entry_id,
+        identifiers={("test", "twin")},
+        name="TM JamieBlind",
+    )
+    twin = device_registry.async_update_device(twin.id, area_id=device.area_id)
+    assert twin is not None
+    _entity(entity_registry, device, "ip", "old_ip", "IP")
+    _entity(entity_registry, twin, "twin_ip", "twin_old_ip", "IP")
+
+    apart = [
+        (await _call(call_tool, device_id=item.id, dry_run=True))["affects"]["renames"][
+            0
+        ]["new_entity_id"]
+        for item in (device, twin)
+    ]
+    assert apart[0] == apart[1]
+
+    together = await _call(
+        call_tool, device_ids=[device.id, twin.id, device.id], dry_run=True
+    )
+    new_ids = [row["new_entity_id"] for row in together["affects"]["renames"]]
+    assert len(set(new_ids)) == 2
+    assert together["summary"].startswith("recreate entity IDs of 3 devices")

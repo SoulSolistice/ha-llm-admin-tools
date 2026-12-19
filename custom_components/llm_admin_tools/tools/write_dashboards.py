@@ -14,6 +14,8 @@ from ..core_commands import async_run_command
 from ..errors import invalid_input
 from ..policy.definition_guard import check_dashboard
 from ..policy.patching import CONFIG_PATCH, apply_patch
+from ..policy.redaction import REDACTED
+from ..policy.withheld import restore_withheld
 from ..queries.references import PANEL_SETTINGS_COMMAND
 from .params import TEXT
 from .write_base import WRITE_PARAMS, WritePlan, WriteTool, change_summary
@@ -137,6 +139,30 @@ class WriteDashboardTool(WriteTool):
                 {"key": key, "value": config},
             ),
         )
+
+    @override
+    async def async_keep_withheld(
+        self, hass: HomeAssistant, args: Mapping[str, Any], llm_context: llm.LLMContext
+    ) -> tuple[Mapping[str, Any], int]:
+        """Keep withheld values where the saved dashboard or panel has them."""
+        if args["operation"] != "save_config" or "config" not in args:
+            raise invalid_input("redacted_value", marker=REDACTED)
+        user_id = llm_context.context.user_id if llm_context.context else None
+        stated_path: str = args.get("url_path", DEFAULT_DASHBOARD)
+        if stated_path in PANEL_SETTINGS:
+            current = (
+                await async_run_command(
+                    hass, user_id, PANEL_SETTINGS_COMMAND, {"key": stated_path}
+                )
+            )["value"]
+        else:
+            current = await self._async_current_config(
+                hass,
+                user_id,
+                None if stated_path == DEFAULT_DASHBOARD else stated_path,
+            )
+        config, kept = restore_withheld(args["config"], current, self._runtime.redactor)
+        return {**args, "config": config}, kept
 
     @override
     async def async_plan(
