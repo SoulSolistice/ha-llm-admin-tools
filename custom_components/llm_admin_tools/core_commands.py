@@ -59,6 +59,8 @@ ALLOWED_COMMANDS = frozenset(
         "config/entity_registry/update",
         "config_entries/disable",
         "config_entries/update",
+        "frontend/get_system_data",
+        "frontend/set_system_data",
         "lovelace/config",
         "lovelace/config/delete",
         "lovelace/config/save",
@@ -79,6 +81,12 @@ _MESSAGE_ID = 1
 def _message(command: str, fields: dict[str, Any] | None) -> dict[str, Any]:
     """Return a command as core takes it; a client cannot change which one it is."""
     return {**(fields or {}), "id": _MESSAGE_ID, "type": command}
+
+
+@callback
+def command_registered(hass: HomeAssistant, command: str) -> bool:
+    """Return if what offers a command is loaded."""
+    return command in hass.data.get(websocket_const.DOMAIN, {})
 
 
 @callback

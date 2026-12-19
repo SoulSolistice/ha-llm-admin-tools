@@ -7,6 +7,9 @@ LOGGER = logging.getLogger(__package__)
 
 # Core calls for a hyphen in the path of a dashboard, so none can have this one.
 DEFAULT_DASHBOARD = "default"
+# What the frontend keeps for its own panels, such as the favorites of the Overview
+# page, and which names entities. For the same reason no dashboard has these paths.
+PANEL_SETTINGS = ("home", "security", "maintenance", "climate", "light")
 
 LLM_API_NAME = "LLM Admin Tools"
 

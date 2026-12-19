@@ -418,7 +418,7 @@ answers with full listings, or leaves the client to write a template.
 | `get_capabilities` | Finding out by trial and error what exists, what works and what is allowed. It also gives which tool to use for what, and the current time, which requests for history depend on. |
 | `get_health_report` | Separate rounds through repairs, integrations, entities, logs and traces. It says what is wrong in one short answer, and what it could not look at. |
 | `summarize_log` | Reading the log. It returns one line per kind of record, with how often and when. |
-| `find_references` | Reading every automation, script and dashboard to learn what names an entity, or what names an entity that no longer exists. |
+| `find_references` | Reading every automation, script, dashboard and panel setting to learn what names an entity, or what names an entity that no longer exists. |
 | `list_entities`, `get_entity`, `get_entity_history` | Attributes and states that nobody asked for. Lists leave out config, diagnostic and hidden entities, attributes are cut to about 2000 characters, and a busy numeric sensor returns about 100 buckets across the whole window. A client is told what was left out, and can ask for it. |
 
 History stays cheap for Home Assistant too. Where a sensor has statistics, those are used,
@@ -441,7 +441,7 @@ These cover what Home Assistant's API has no tool for:
 | `recreate_entity_ids` | Recreate entity IDs, as on a device page, for a device or a list of entities, with what still names each old ID |
 | `list_helpers`, `write_helper` | Counters, input helpers, persons, schedules, tags, timers and zones |
 | `write_computed_helper` | Derivative, filter, integral, min/max, statistics, threshold, trend and utility meter helpers, made through their forms. Template, group and history stats helpers are left out, as their templates or members could get around what is hidden. |
-| `list_dashboards`, `get_dashboard`, `write_dashboard` | Read and write dashboards |
+| `list_dashboards`, `get_dashboard`, `write_dashboard` | Read and write dashboards, and the settings of the Overview page and other panels |
 | `manage_config_entry` | Enable, disable, rename and delete an integration entry, beyond reloading it |
 | `get_extended_history` | Exact states of any entity over any time; the API of 2026.11 has long-term statistics only |
 
@@ -674,7 +674,8 @@ administrator, and an administrator can do all of the above.
 
 - `affects` and `find_references` find IDs in the text of what they are allowed to read.
   They miss an ID that a template assembles, anything reached through an area or label, and
-  helpers, groups and template entities that read it. An empty list does not prove that
+  helpers, groups, template entities, people and the Energy dashboard that read it.
+  Dashboards include the settings of panels, such as the Overview favorites. An empty list does not prove that
   nothing breaks. With `get_definition` or `get_dashboard` turned off, `not_checked` lists
   what was not examined.
 - Without a target, `find_references` gives likely candidates to check, not proof, because
@@ -721,7 +722,7 @@ classes, and to the data that helpers, scenes and dashboards store. See
 | `find_references` | What names an entity or device, or up to 10 at once, or an entity that does not exist |
 | `list_helpers` | Counters, input helpers, persons, schedules, tags, timers and zones |
 | `list_dashboards` | Dashboards other than the default |
-| `get_dashboard` | The configuration of one dashboard |
+| `get_dashboard` | The configuration of one dashboard, or with `home`, `security`, `maintenance`, `climate` or `light` the settings of that panel, such as the favorites of the Overview page |
 | `get_system_log` | Recent warnings and errors |
 | `summarize_log` | The whole log grouped by what it says, with how often and when |
 | `get_full_log` | The whole log with INFO and DEBUG records, on request with a reason |
@@ -742,7 +743,7 @@ classes, and to the data that helpers, scenes and dashboards store. See
 | `write_registry_item` | Create, change or delete an area, floor, label or category | Areas, Floors, Labels, Categories |
 | `write_helper` | Create, change or delete a helper or person | Helpers, Persons |
 | `write_computed_helper` | Create, change or delete a helper computed from other entities | Helpers |
-| `write_dashboard` | Change what is on a dashboard, or the dashboard itself | Dashboards |
+| `write_dashboard` | Change what is on a dashboard, the dashboard itself, or the settings of a panel such as the favorites of the Overview page | Dashboards |
 | `manage_config_entry` | Reload, enable, disable, rename or delete an integration entry | Integration entries |
 | `read_yaml_file` | Only reads: list the YAML files a client may edit, or read one | YAML files |
 | `write_yaml_file` | Create, replace or delete a listed YAML file, such as a package or a blueprint | YAML files |

@@ -8,9 +8,10 @@ import probatio
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
-from ..const import DEFAULT_DASHBOARD
+from ..const import DEFAULT_DASHBOARD, PANEL_SETTINGS
 from ..core_commands import async_run_command
 from ..policy.limits import MAX_EXTENDED_RESULT_CHARACTERS
+from ..queries.references import PANEL_SETTINGS_COMMAND
 from .base import READ_ONLY_ANNOTATIONS, BaseTool
 from .params import DATA_NOTICE, PAGING, TEXT, paginate
 
@@ -22,7 +23,10 @@ class ListDashboardsTool(BaseTool):
     name = "list_dashboards"
     title = "List dashboards"
     description = (
-        "List the dashboards other than the default one, with their id and url_path."
+        "List the dashboards other than the default one, with their id and url_path. "
+        f"Not listed are the settings of the panels {', '.join(PANEL_SETTINGS)}, such "
+        "as the favorites of the Overview page, which get_dashboard and "
+        "write_dashboard take as a url_path too."
     )
     parameters = probatio.Schema(PAGING)
 
@@ -53,7 +57,8 @@ class GetDashboardTool(BaseTool):
                 "url_path",
                 description=(
                     f"From list_dashboards. Leave out, or {DEFAULT_DASHBOARD}, for the "
-                    "default."
+                    f"default. {', '.join(PANEL_SETTINGS)} for the settings of that "
+                    "panel; home is the Overview page."
                 ),
             ): TEXT,
         }
@@ -66,6 +71,11 @@ class GetDashboardTool(BaseTool):
         """Return the configuration."""
         user_id = llm_context.context.user_id if llm_context.context else None
         url_path = args.get("url_path")
+        if url_path in PANEL_SETTINGS:
+            answer = await async_run_command(
+                hass, user_id, PANEL_SETTINGS_COMMAND, {"key": url_path}
+            )
+            return {"url_path": url_path, "config": answer["value"]}
         config = await async_run_command(
             hass,
             user_id,

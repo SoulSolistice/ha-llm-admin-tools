@@ -9,8 +9,8 @@ from homeassistant.core import HomeAssistant, callback, valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
-from ..const import DEFAULT_DASHBOARD
-from ..core_commands import async_run_command
+from ..const import DEFAULT_DASHBOARD, PANEL_SETTINGS
+from ..core_commands import async_run_command, command_registered
 from ..policy.exposure import ExposurePolicy
 from ..policy.limits import MAX_REPORT_USES
 from ..policy.members import Members, members_of
@@ -26,6 +26,7 @@ HOW_FOUND = (
 )
 _NOT_CHECKED_DEFINITIONS = "automations, scripts and scenes"
 _NOT_CHECKED_DASHBOARDS = "dashboards"
+PANEL_SETTINGS_COMMAND = "frontend/get_system_data"
 Redact = Callable[[Any], Any]
 
 # As an entity ID stands in a configuration, and not in a path or a file name.
@@ -65,7 +66,34 @@ async def _async_dashboards(
             complete = complete and err.translation_key == "nothing_saved"
         else:
             sources.append(("dashboard", url_path or DEFAULT_DASHBOARD, config))
-    return sources, complete
+    panels, panels_complete = await async_panel_settings(hass, user_id)
+    sources.extend(("panel", key, value) for key, value in panels.items())
+    return sources, complete and panels_complete
+
+
+async def async_panel_settings(
+    hass: HomeAssistant, user_id: str | None
+) -> tuple[dict[str, Any], bool]:
+    """Return the settings of the panels that have any, and if all could be read.
+
+    The Overview page keeps its favorites here, and not on a dashboard.
+    """
+    if not command_registered(hass, PANEL_SETTINGS_COMMAND):
+        # Without the frontend there is no panel that could have settings.
+        return {}, True
+    panels = {}
+    complete = True
+    for key in PANEL_SETTINGS:
+        try:
+            answer = await async_run_command(
+                hass, user_id, PANEL_SETTINGS_COMMAND, {"key": key}
+            )
+        except HomeAssistantError:
+            complete = False
+        else:
+            if answer["value"]:
+                panels[key] = answer["value"]
+    return panels, complete
 
 
 async def async_read_sources(

@@ -41,8 +41,9 @@ class FindReferencesTool(BaseTool):
     name = "find_references"
     title = "Find what uses something"
     description = (
-        "List the automations, scripts, scenes and dashboards that name an entity or "
-        "device, instead of reading them all. With targets, each row says which of "
+        "List the automations, scripts, scenes, dashboards and panel settings, such "
+        "as the favorites of the Overview page, that name an entity or device, "
+        "instead of reading them all. With targets, each row says which of "
         f"up to {MAX_TARGETS_PER_CALL} it names. Leave both out to list those that "
         "name an entity that does not exist, and on the first page what Spook found if "
         "installed; "

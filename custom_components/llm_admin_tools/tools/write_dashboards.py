@@ -9,10 +9,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 
-from ..const import DEFAULT_DASHBOARD
+from ..const import DEFAULT_DASHBOARD, PANEL_SETTINGS
 from ..core_commands import async_run_command
 from ..errors import invalid_input
 from ..policy.definition_guard import check_dashboard
+from ..queries.references import PANEL_SETTINGS_COMMAND
 from .params import TEXT
 from .write_base import WRITE_PARAMS, WritePlan, WriteTool, change_summary
 
@@ -40,7 +41,10 @@ class WriteDashboardTool(WriteTool):
         "dashboard cannot link to anything outside Home Assistant, buttons can only "
         "call what call_service can, and it cannot hold templates unless "
         "get_capabilities says writes.templates_allowed, or anything of a type that "
-        "starts with custom: unless it says writes.custom_cards_allowed."
+        "starts with custom: unless it says writes.custom_cards_allowed. "
+        f"save_config and delete_config also take {', '.join(PANEL_SETTINGS)} as "
+        "url_path, for the settings of that panel, as get_dashboard returns them: "
+        "home holds the favorites of the Overview page."
     )
     subjects = ("dashboards",)
     parameters = probatio.Schema(
@@ -52,7 +56,8 @@ class WriteDashboardTool(WriteTool):
                 "url_path",
                 description=(
                     "For save_config and delete_config, from list_dashboards. "
-                    f"{DEFAULT_DASHBOARD} stands for the default dashboard."
+                    f"{DEFAULT_DASHBOARD} stands for the default dashboard, "
+                    f"{', '.join(PANEL_SETTINGS)} for the settings of that panel."
                 ),
             ): TEXT,
             probatio.Optional(
@@ -85,6 +90,34 @@ class WriteDashboardTool(WriteTool):
         )
         return dashboards
 
+    async def _async_plan_panel(
+        self,
+        hass: HomeAssistant,
+        llm_context: llm.LLMContext,
+        operation: str,
+        key: str,
+        config: dict[str, Any] | None,
+    ) -> WritePlan:
+        """Replace or clear the settings of a panel, which the frontend keeps."""
+        user_id = llm_context.context.user_id if llm_context.context else None
+        if operation == "save_config":
+            if config is None:
+                raise invalid_input("dashboard_config_required")
+            check_dashboard(self.writes, config)
+        current = await async_run_command(
+            hass, user_id, PANEL_SETTINGS_COMMAND, {"key": key}
+        )
+        return WritePlan(
+            summary=f"{operation} of the settings of panel {key}",
+            before=current["value"],
+            apply=self.core_command(
+                hass,
+                llm_context,
+                "frontend/set_system_data",
+                {"key": key, "value": config},
+            ),
+        )
+
     @override
     async def async_plan(
         self, hass: HomeAssistant, args: Mapping[str, Any], llm_context: llm.LLMContext
@@ -97,6 +130,10 @@ class WriteDashboardTool(WriteTool):
             if "url_path" not in args:
                 raise invalid_input("dashboard_path_required", marker=DEFAULT_DASHBOARD)
             stated_path: str = args["url_path"]
+            if stated_path in PANEL_SETTINGS:
+                return await self._async_plan_panel(
+                    hass, llm_context, operation, stated_path, args.get("config")
+                )
             url_path = None if stated_path == DEFAULT_DASHBOARD else stated_path
             fields: dict[str, Any] = {"url_path": url_path}
             if operation == "save_config":
