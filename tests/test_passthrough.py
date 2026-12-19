@@ -517,7 +517,7 @@ async def test_capabilities_list_what_is_passed_on(
         **{CONF_PASSTHROUGH_APIS: ["fake"], CONF_PASSTHROUGH_READ_ONLY: False},
     )
     report = (await call_tool("get_capabilities", sections=["other_tools"])).data
-    assert set(report) == {"current_time", "notes", "other_tools"}
+    assert set(report) == {"current_time", "integration", "notes", "other_tools"}
     assert report["other_tools"]["passed_on"] == [
         {"name": "peek", "from": "Fake API", "can_change_things": False},
         {"name": "poke", "from": "Fake API", "can_change_things": True},

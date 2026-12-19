@@ -13,12 +13,14 @@ from ..const import DEFAULT_DASHBOARD, PANEL_SETTINGS
 from ..core_commands import async_run_command
 from ..errors import invalid_input
 from ..policy.definition_guard import check_dashboard
+from ..policy.patching import CONFIG_PATCH, apply_patch
 from ..queries.references import PANEL_SETTINGS_COMMAND
 from .params import TEXT
 from .write_base import WRITE_PARAMS, WritePlan, WriteTool, change_summary
 
 _CONFIG_OPERATIONS = {
     "save_config": "lovelace/config/save",
+    "patch_config": "lovelace/config/save",
     "delete_config": "lovelace/config/delete",
 }
 _DASHBOARD_OPERATIONS = {
@@ -34,7 +36,8 @@ class WriteDashboardTool(WriteTool):
     name = "write_dashboard"
     title = "Write a dashboard"
     description = (
-        "save_config replaces all that is on a dashboard, delete_config empties it. "
+        "save_config replaces all that is on a dashboard, patch_config changes only "
+        "the values at the paths in changes, delete_config empties it. "
         "create, update and delete act on the dashboard itself: for create, fields are "
         "url_path, title, and optionally icon, show_in_sidebar and require_admin. "
         "Dashboard resources cannot be changed, and neither can YAML dashboards. A "
@@ -65,6 +68,7 @@ class WriteDashboardTool(WriteTool):
                 description="The id from list_dashboards, for update and delete.",
             ): TEXT,
             probatio.Optional("config", description="For save_config."): dict,
+            probatio.Optional("changes", description="For patch_config."): CONFIG_PATCH,
             probatio.Optional("fields", description="For create and update."): dict,
             **WRITE_PARAMS,
         }
@@ -81,6 +85,17 @@ class WriteDashboardTool(WriteTool):
         except HomeAssistantError:
             return None
 
+    def _patched(
+        self, current: Any, changes: list[dict[str, Any]] | None
+    ) -> dict[str, Any]:
+        """Return what is saved with the changes made, for patch_config."""
+        if changes is None:
+            raise invalid_input("patch_changes_required")
+        if not isinstance(current, dict):
+            raise invalid_input("patch_nothing_saved")
+        patched: dict[str, Any] = apply_patch(current, changes, self._runtime.redactor)
+        return patched
+
     async def _async_dashboards(
         self, hass: HomeAssistant, user_id: str | None
     ) -> list[dict[str, Any]]:
@@ -94,22 +109,27 @@ class WriteDashboardTool(WriteTool):
         self,
         hass: HomeAssistant,
         llm_context: llm.LLMContext,
-        operation: str,
         key: str,
-        config: dict[str, Any] | None,
+        args: Mapping[str, Any],
     ) -> WritePlan:
-        """Replace or clear the settings of a panel, which the frontend keeps."""
+        """Replace, patch or clear the settings of a panel, which the frontend keeps."""
+        operation: str = args["operation"]
+        config: dict[str, Any] | None = args.get("config")
+        changes: list[dict[str, Any]] | None = args.get("changes")
         user_id = llm_context.context.user_id if llm_context.context else None
-        if operation == "save_config":
-            if config is None:
-                raise invalid_input("dashboard_config_required")
-            check_dashboard(self.writes, config)
         current = await async_run_command(
             hass, user_id, PANEL_SETTINGS_COMMAND, {"key": key}
         )
+        if operation == "patch_config":
+            config = self._patched(current["value"], changes)
+        if operation != "delete_config":
+            if config is None:
+                raise invalid_input("dashboard_config_required")
+            check_dashboard(self.writes, config)
         return WritePlan(
             summary=f"{operation} of the settings of panel {key}",
             before=current["value"],
+            after=config,
             apply=self.core_command(
                 hass,
                 llm_context,
@@ -132,15 +152,19 @@ class WriteDashboardTool(WriteTool):
             stated_path: str = args["url_path"]
             if stated_path in PANEL_SETTINGS:
                 return await self._async_plan_panel(
-                    hass, llm_context, operation, stated_path, args.get("config")
+                    hass, llm_context, stated_path, args
                 )
             url_path = None if stated_path == DEFAULT_DASHBOARD else stated_path
             fields: dict[str, Any] = {"url_path": url_path}
-            if operation == "save_config":
-                if "config" not in args:
+            before = await self._async_current_config(hass, user_id, url_path)
+            config = args.get("config")
+            if operation == "patch_config":
+                config = self._patched(before, args.get("changes"))
+            if operation != "delete_config":
+                if config is None:
                     raise invalid_input("dashboard_config_required")
-                check_dashboard(self.writes, args["config"])
-                fields["config"] = args["config"]
+                check_dashboard(self.writes, config)
+                fields["config"] = config
             apply = self.core_command(
                 hass, llm_context, _CONFIG_OPERATIONS[operation], fields
             )
@@ -151,7 +175,8 @@ class WriteDashboardTool(WriteTool):
                 raise invalid_input("dashboard_not_found", dashboard=url_path)
             return WritePlan(
                 summary=f"{operation} of dashboard {url_path or DEFAULT_DASHBOARD}",
-                before=await self._async_current_config(hass, user_id, url_path),
+                before=before,
+                after=config,
                 apply=apply,
             )
         fields = dict(args.get("fields", {}))

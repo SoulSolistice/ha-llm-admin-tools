@@ -1,14 +1,18 @@
 """Tool that tells a client what this integration offers and what restricts it."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+import hashlib
+import json
 from typing import Any, override
 
 import probatio
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
+from homeassistant.loader import async_get_loaded_integration
 from homeassistant.util import dt as dt_util
 
+from ..const import DOMAIN
 from ..policy.limits import (
     MAX_ATTRIBUTE_CHARACTERS,
     MAX_CALLS_PER_MINUTE,
@@ -85,7 +89,33 @@ _SECTIONS = (
     "other_tools",
 )
 # What a part of the report would be misread without.
-_ALWAYS = ("current_time", "notes")
+_ALWAYS = ("current_time", "integration", "notes")
+_FINGERPRINT_MEANS = (
+    "Changes when the tools offered, their descriptions or their parameters change. "
+    "If it differs from when your client loaded its list of tools, that list is out "
+    "of date: reconnect to the MCP server to load the current one."
+)
+
+
+def tools_fingerprint(tools: Iterable[type[llm.Tool]]) -> str:
+    """Return what stands for the tools as a client knows them, and changes with it.
+
+    Only names and descriptions go in, as a validator would print differently each
+    time Home Assistant starts.
+    """
+    described = [
+        {
+            "name": tool.name,
+            "description": tool.description,
+            "parameters": {
+                str(key): getattr(key, "description", None)
+                for key in tool.parameters.schema
+            },
+        }
+        for tool in sorted(tools, key=lambda tool: tool.name)
+    ]
+    text = json.dumps(described, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
 class GetCapabilitiesTool(BaseTool):
@@ -94,7 +124,8 @@ class GetCapabilitiesTool(BaseTool):
     name = CAPABILITIES_TOOL_NAME
     title = "Get capabilities"
     description = (
-        "Report the current time, what the tools of LLM Admin Tools can do and what "
+        "Report the current time, the version of LLM Admin Tools with a fingerprint "
+        "of its tools, what the tools can do and what "
         "restricts them: tools the owner turned off, which kinds of things are hidden, "
         "which values are withheld, what can be read at the moment, the limits on "
         "results, and what can be requested beyond them. Call this first: start_here "
@@ -108,7 +139,9 @@ class GetCapabilitiesTool(BaseTool):
         {
             probatio.Optional(
                 "sections",
-                description="Only these parts; current_time and notes always come.",
+                description=(
+                    "Only these parts; current_time, integration and notes always come."
+                ),
             ): probatio.All([probatio.In(_SECTIONS)], probatio.Length(min=1)),
         }
     )
@@ -169,9 +202,19 @@ class GetCapabilitiesTool(BaseTool):
             for tool_class in TOOL_CLASSES_FOR_CHANGES
             if any(map(policy.subject_enabled, tool_class.subjects))
         ]
+        offered_classes = [
+            tool
+            for tool in (*READ_TOOL_CLASSES, *TOOL_CLASSES_FOR_CHANGES)
+            if tool.name in offered or tool.name in write_tools
+        ]
         return {
             # Times in a request depend on this, and a client rarely knows it exactly.
             "current_time": dt_util.now().replace(microsecond=0),
+            "integration": {
+                "version": str(async_get_loaded_integration(hass, DOMAIN).version),
+                "tools_fingerprint": tools_fingerprint([type(self), *offered_classes]),
+                "tools_fingerprint_means": _FINGERPRINT_MEANS,
+            },
             "start_here": task_guide(
                 {*offered, *write_tools}, limited, spook=spook_active(hass)
             ),

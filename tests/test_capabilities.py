@@ -215,9 +215,23 @@ async def test_report_in_parts(
     await apply_options(hass, init_integration, write_subjects=["automations"])
     whole = (await call_tool(_REPORT)).data
     part = (await call_tool(_REPORT, sections=["writes", "limits"])).data
-    assert set(part) == {"current_time", "notes", "writes", "limits"}
+    assert set(part) == {"current_time", "integration", "notes", "writes", "limits"}
     assert part["writes"] == whole["writes"]
     assert part["notes"] == whole["notes"]
+
+
+async def test_report_names_the_version_and_the_tools(
+    hass: HomeAssistant, init_integration: MockConfigEntry, call_tool: CallTool
+) -> None:
+    """A client can tell that its list of tools is out of date."""
+    before = (await call_tool(_REPORT)).data["integration"]
+    assert before["version"]
+    assert len(before["tools_fingerprint"]) == 16
+    assert (await call_tool(_REPORT)).data["integration"] == before
+    await apply_options(hass, init_integration, write_subjects=["automations"])
+    after = (await call_tool(_REPORT)).data["integration"]
+    assert after["tools_fingerprint"] != before["tools_fingerprint"]
+    assert after["version"] == before["version"]
     with pytest.raises(probatio.Invalid):
         await call_tool(_REPORT, sections=["everything"])
 

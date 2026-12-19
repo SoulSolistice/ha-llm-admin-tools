@@ -22,7 +22,9 @@ from ..policy.limits import (
 from ..policy.members import Members
 from ..policy.redaction import REDACTED
 from ..policy.writes import WritePolicy
+from ..queries.changes import describe_changes
 from ..queries.impact import async_removal_report
+from ..serialization import to_json_safe
 from .base import BaseTool
 from .references import readable_sources
 
@@ -55,6 +57,8 @@ class WritePlan:
     apply: Callable[[], Awaitable[Any]]
     # What is there now, so that a client can undo the change.
     before: Any = None
+    # What it would be afterwards, so that a client sees what changes.
+    after: Any = None
     # Reports what would go and what uses it, for what cannot be undone that easily.
     affects: Callable[[], Awaitable[dict[str, Any]]] | None = None
     # What is allowed, but may well not be what the client meant.
@@ -126,6 +130,17 @@ class WriteTool(BaseTool):
             **readable_sources(self._runtime),
         )
 
+    def describe_changes(self, before: Any, after: Any) -> dict[str, Any]:
+        """Return what a change changes, as a client may see it.
+
+        Both sides are withheld as any result is first: a value is named by where it
+        is, which a key such as before does not mark as sensitive.
+        """
+        redact = self._runtime.redactor.redact
+        return describe_changes(
+            redact(to_json_safe(before)), redact(to_json_safe(after))
+        )
+
     @override
     def reduce_result(
         self, result: dict[str, Any], args: Mapping[str, Any]
@@ -134,7 +149,7 @@ class WriteTool(BaseTool):
 
         A client told that a change failed would make it again.
         """
-        for key in ("before", "affects", "result"):
+        for key in ("before", "diff", "affects", "result"):
             size = len(json.dumps(result.get(key), ensure_ascii=False))
             if size > self.max_result_characters // 4:
                 del result[key]
@@ -166,6 +181,11 @@ class WriteTool(BaseTool):
         outcome: dict[str, Any] = {
             "summary": plan.summary,
             **({"before": plan.before} if plan.before is not None else {}),
+            **(
+                {"diff": self.describe_changes(plan.before, plan.after)}
+                if plan.before is not None and plan.after is not None
+                else {}
+            ),
             # Once it is done, there is nothing left to report on.
             **({"affects": await plan.affects()} if plan.affects is not None else {}),
             **({"warnings": list(plan.warnings)} if plan.warnings else {}),

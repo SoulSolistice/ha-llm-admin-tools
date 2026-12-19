@@ -11,6 +11,7 @@ from homeassistant.helpers import llm
 from ..actions.definitions import EDITABLE_KINDS
 from ..errors import invalid_input
 from ..policy.definition_guard import check_definition
+from ..policy.patching import CONFIG_PATCH, apply_patch
 from .params import TEXT
 from .write_base import WRITE_PARAMS, WritePlan, WriteTool
 
@@ -33,7 +34,9 @@ class WriteDefinitionTool(WriteTool):
         "change. Blueprints are refused, and so are templates unless "
         "get_capabilities says writes.templates_allowed. id is the unique_id from "
         "list_definitions, or for a new script its object ID. config is the whole "
-        "definition, not only what changes. The result gives the state it loaded "
+        "definition, not only what changes; patch instead changes only the values at "
+        "the paths in changes, leaving the rest, withheld values too, as it is. The "
+        "result gives the state it loaded "
         "with, or null if it did not load."
     )
     subjects = tuple(_SUBJECTS.values())
@@ -43,12 +46,13 @@ class WriteDefinitionTool(WriteTool):
                 EDITABLE_KINDS
             ),
             probatio.Required("operation", description="What to do."): probatio.In(
-                ("create", "update", "delete")
+                ("create", "update", "patch", "delete")
             ),
             probatio.Optional(
                 "id", description="Required unless creating an automation or scene."
             ): TEXT,
-            probatio.Optional("config", description="Required unless deleting."): dict,
+            probatio.Optional("config", description="For create and update."): dict,
+            probatio.Optional("changes", description="For patch."): CONFIG_PATCH,
             **WRITE_PARAMS,
         }
     )
@@ -101,9 +105,16 @@ class WriteDefinitionTool(WriteTool):
 
             return WritePlan(summary=summary, before=before, apply=async_delete)
 
-        if "config" not in args:
+        if operation == "patch":
+            if "changes" not in args:
+                raise invalid_input("patch_changes_required")
+            config: dict[str, Any] = apply_patch(
+                before, args["changes"], self._runtime.redactor
+            )
+        elif "config" not in args:
             raise invalid_input("definition_config_required")
-        config: dict[str, Any] = args["config"]
+        else:
+            config = args["config"]
         unknown = check_definition(self.writes, config)
         await editor.async_validate(kind, key, config)
 
@@ -124,6 +135,7 @@ class WriteDefinitionTool(WriteTool):
         return WritePlan(
             summary=summary,
             before=before,
+            after=config,
             apply=async_put,
             warnings=(
                 (_UNKNOWN_ENTITIES.format(entities=", ".join(unknown)),)

@@ -5,7 +5,7 @@ tool's checks, so this can do nothing those tools would refuse. A place the clie
 not change is listed, with why, and left as it is.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import re
 from typing import Any, override
@@ -25,7 +25,6 @@ from ..policy.limits import (
     MAX_REPLACEMENTS,
 )
 from ..policy.yaml_paths import resolve_yaml_path
-from ..queries.changes import describe_changes
 from ..queries.mentions import texts_in
 from ..queries.outside import outside_consumers
 from ..queries.references import async_read_sources, find_uses
@@ -66,8 +65,8 @@ class _Place:
     after: Any = None
     refused: str | None = None
 
-    def report(self) -> dict[str, Any]:
-        """Return what would happen to this place."""
+    def report(self, describe: Callable[[Any, Any], dict[str, Any]]) -> dict[str, Any]:
+        """Return what would happen to this place, described as a client may see it."""
         row: dict[str, Any] = {
             "kind": self.kind,
             "id": self.place_id,
@@ -75,7 +74,7 @@ class _Place:
         }
         if self.refused is not None:
             return {**row, "not_changed": self.refused}
-        return {**row, **describe_changes(self.before, self.after)}
+        return {**row, **describe(self.before, self.after)}
 
 
 class _Replacer:
@@ -431,7 +430,7 @@ class ReplaceReferencesTool(WriteTool):
 
         async def async_affects() -> dict[str, Any]:
             return {
-                "places": [place.report() for place in places],
+                "places": [place.report(self.describe_changes) for place in places],
                 **({"places_left_for_later": remaining} if remaining else {}),
                 **({"not_checked": sources.not_checked} if sources.not_checked else {}),
                 **(

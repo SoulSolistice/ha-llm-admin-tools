@@ -17,6 +17,7 @@ from ..policy.limits import (
     MAX_YAML_FILE_CHARACTERS,
     MAX_YAML_FILES_LISTED,
 )
+from ..policy.patching import TEXT_EDITS, apply_text_edits
 from ..policy.writes import WritePolicy
 from ..policy.yaml_files import (
     YamlRole,
@@ -155,9 +156,12 @@ class WriteYamlFileTool(WriteTool):
     name = "write_yaml_file"
     title = "Write a YAML file"
     description = (
-        "Create, replace or delete a YAML file the owner listed, such as a package, "
-        "templates.yaml or a blueprint. content is the whole file as text, comments "
-        "and all: read it with read_yaml_file first. What changes may only set up "
+        "Create, replace, edit or delete a YAML file the owner listed, such as a "
+        "package, templates.yaml or a blueprint. content is the whole file as text, "
+        "comments and all: read it with read_yaml_file first. edit changes only the "
+        "text in edits, each old_text found once in the file as read_yaml_file shows "
+        "it, in order; lines that hold **REDACTED** cannot be edited, but stay as they "
+        "are. What changes may only set up "
         "what the owner lets you change elsewhere: automations, scripts, scenes, and "
         "as helpers template, group, input_* and similar, each checked like "
         "write_definition checks them. Other domains, and other platforms than "
@@ -180,11 +184,12 @@ class WriteYamlFileTool(WriteTool):
                 description="The file, relative to the configuration folder.",
             ): TEXT,
             probatio.Required("operation", description="What to do."): probatio.In(
-                ("create", "update", "delete")
+                ("create", "update", "edit", "delete")
             ),
             probatio.Optional(
-                "content", description="The whole file. Required unless deleting."
+                "content", description="The whole file, for create and update."
             ): probatio.All(str, probatio.Length(max=MAX_YAML_FILE_CHARACTERS)),
+            probatio.Optional("edits", description="For edit."): TEXT_EDITS,
             **WRITE_PARAMS,
         }
     )
@@ -214,7 +219,16 @@ class WriteYamlFileTool(WriteTool):
         if operation == "delete" and relative == CONFIGURATION_FILE:
             raise invalid_input("yaml_file_kept", path=relative)
         text: str | None = None
-        if operation != "delete":
+        if operation == "edit":
+            if "edits" not in args:
+                raise invalid_input("yaml_edits_required")
+            text = await hass.async_add_executor_job(
+                apply_text_edits,
+                before_text or "",
+                args["edits"],
+                self._runtime.redactor.scrub_text,
+            )
+        elif operation != "delete":
             if "content" not in args:
                 raise invalid_input("yaml_content_required")
             text = args["content"]
@@ -251,6 +265,7 @@ class WriteYamlFileTool(WriteTool):
         return WritePlan(
             summary=f"{operation} YAML file {relative}",
             before=before_text,
+            after=text,
             apply=async_apply,
             affects=async_affects,
             warnings=tuple(warnings),

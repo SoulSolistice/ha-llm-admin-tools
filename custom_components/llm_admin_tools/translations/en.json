@@ -149,6 +149,33 @@
     "replacement_invalid": {
       "message": "{old} cannot be replaced with {new}: both must be entity IDs of the same domain, and not the same one."
     },
+    "edit_withheld_unclear": {
+      "message": "This file holds a withheld value that spans lines, so which lines are shown as they are cannot be told. It can only be edited by the owner."
+    },
+    "edit_not_found": {
+      "message": "This text does not occur in the file as you were shown it: {text}"
+    },
+    "edit_not_unique": {
+      "message": "This text occurs more than once in the file. Give more of what is around it: {text}"
+    },
+    "edit_touches_withheld": {
+      "message": "This edit would change a line that holds a withheld value, which would be lost: {text}. Leave that line as it is."
+    },
+    "patch_path_invalid": {
+      "message": "There is nothing at {path} that you could see and change. Take the path from what was read, as the changes of a dry run name it."
+    },
+    "patch_value_required": {
+      "message": "The change at {path} needs a value, or remove: true."
+    },
+    "patch_changes_required": {
+      "message": "This needs changes: each with a path, and a value or remove: true."
+    },
+    "patch_nothing_saved": {
+      "message": "Nothing has been saved here yet, so there is nothing to patch. Use save_config."
+    },
+    "yaml_edits_required": {
+      "message": "edit needs edits: each old_text found once in the file, with its new_text."
+    },
     "redacted_value": {
       "message": "The request holds {marker}, which stands in for a value that was withheld. Saving it would destroy that value. Leave the field out, or state a new value."
     },
