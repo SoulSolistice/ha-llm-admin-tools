@@ -8,13 +8,15 @@ import probatio
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import llm
 
+from ..const import YAML_FILES_SUBJECT
 from ..errors import invalid_input
 from ..models import RuntimeData
-from ..policy.exposure import ExposurePolicy
 from ..policy.limits import MAX_TARGETS_PER_CALL
+from ..queries.outside import outside_consumers
 from ..queries.references import (
     HOW_FOUND,
     Sources,
+    YamlAccess,
     async_find_missing,
     async_find_target,
     async_read_sources,
@@ -26,11 +28,20 @@ from .definitions import GetDefinitionTool
 from .params import DATA_NOTICE, PAGING, TEXT, paginate
 
 
-def readable_sources(exposure: ExposurePolicy) -> dict[str, bool]:
-    """Return what the owner lets a client read, and so what may be looked in."""
+def readable_sources(runtime: RuntimeData) -> dict[str, Any]:
+    """Return what the owner lets a client read, and so what may be looked in.
+
+    A YAML file can name anything, so it is only read while nothing is hidden or
+    protected, as read_yaml_file is.
+    """
+    exposure = runtime.exposure
+    writes = runtime.writes
     return {
         "read_definitions": exposure.tool_enabled(GetDefinitionTool.name),
         "read_dashboards": exposure.tool_enabled(GetDashboardTool.name),
+        "yaml_files": YamlAccess(runtime.yaml_files, writes.settings.yaml_paths)
+        if writes.subject_enabled(YAML_FILES_SUBJECT) and not writes.restricted
+        else None,
     }
 
 
@@ -41,13 +52,15 @@ class FindReferencesTool(BaseTool):
     name = "find_references"
     title = "Find what uses something"
     description = (
-        "List the automations, scripts, scenes, dashboards and panel settings, such "
-        "as the favorites of the Overview page, that name an entity or device, "
-        "instead of reading them all. With targets, each row says which of "
-        f"up to {MAX_TARGETS_PER_CALL} it names. Leave both out to list those that "
-        "name an entity that does not exist, and on the first page what Spook found if "
-        "installed; "
-        f"that needs nothing to be hidden. {DATA_NOTICE}"
+        "List what names an entity or device, instead of reading it all: "
+        "automations, scripts, scenes, dashboards, panel settings such as the "
+        "favorites of the Overview page, the Energy dashboard, helpers set up in the "
+        "UI, people, and the YAML files you may edit. With targets, each row says "
+        f"which of up to {MAX_TARGETS_PER_CALL} it names. Leave both out to list those "
+        "that name an entity that does not exist, and on the first page what Spook "
+        "found if installed; that needs nothing to be hidden. It also names what is "
+        "set up here and may name entity IDs where it cannot look, such as InfluxDB "
+        f"or Node-RED. {DATA_NOTICE}"
     )
     parameters = probatio.Schema(
         {
@@ -98,7 +111,7 @@ class FindReferencesTool(BaseTool):
             hass,
             self.exposure,
             llm_context.context.user_id if llm_context.context else None,
-            **readable_sources(self.exposure),
+            **readable_sources(self._runtime),
         )
         targets: list[str] | None = (
             [args["target"]] if "target" in args else args.get("targets")
@@ -131,5 +144,10 @@ class FindReferencesTool(BaseTool):
             **paginate(rows, args),
             **found,
             **({"not_checked": sources.not_checked} if sources.not_checked else {}),
+            **(
+                {"outside_home_assistant": outside}
+                if (outside := outside_consumers(hass))
+                else {}
+            ),
             "how_found": HOW_FOUND,
         }

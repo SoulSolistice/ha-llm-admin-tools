@@ -123,7 +123,7 @@ class WriteTool(BaseTool):
             self.exposure,
             llm_context.context.user_id if llm_context.context else None,
             members,
-            **readable_sources(self.exposure),
+            **readable_sources(self._runtime),
         )
 
     @override

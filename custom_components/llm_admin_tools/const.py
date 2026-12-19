@@ -10,6 +10,7 @@ DEFAULT_DASHBOARD = "default"
 # What the frontend keeps for its own panels, such as the favorites of the Overview
 # page, and which names entities. For the same reason no dashboard has these paths.
 PANEL_SETTINGS = ("home", "security", "maintenance", "climate", "light")
+YAML_FILES_SUBJECT = "yaml_files"
 
 LLM_API_NAME = "LLM Admin Tools"
 

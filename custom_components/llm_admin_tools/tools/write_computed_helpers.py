@@ -147,7 +147,7 @@ class WriteComputedHelperTool(WriteTool):
             async def async_update() -> dict[str, Any]:
                 manager = hass.config_entries.options
                 result = await manager.async_init(entry.entry_id)
-                await _async_finish(manager, result, stated)
+                await async_finish_flow(manager, result, stated)
                 return _report(hass, entry)
 
             return WritePlan(
@@ -178,7 +178,7 @@ class WriteComputedHelperTool(WriteTool):
 
         async def async_create() -> dict[str, Any]:
             result = await _async_start(manager, kind)
-            done = await _async_finish(manager, result, fields)
+            done = await async_finish_flow(manager, result, fields)
             entry: ConfigEntry = done["result"]
             return _report(hass, entry)
 
@@ -231,7 +231,7 @@ def _require_form(result: _Result) -> None:
         raise invalid_input("computed_helper_refused", reason=str(result["type"]))
 
 
-async def _async_finish(
+async def async_finish_flow(
     manager: FlowManager[Any, Any], result: _Result, fields: Mapping[str, Any]
 ) -> _Result:
     """Fill in each form with the fields it asks for, until the helper is made."""

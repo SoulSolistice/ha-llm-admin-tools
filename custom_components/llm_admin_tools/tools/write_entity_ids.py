@@ -18,6 +18,7 @@ from homeassistant.helpers import entity_registry as er, llm
 
 from ..errors import invalid_input
 from ..policy.limits import MAX_RECREATED_ENTITY_IDS
+from ..queries.outside import outside_consumers
 from ..queries.references import HOW_FOUND, async_read_sources, find_uses
 from .params import TEXT
 from .references import readable_sources
@@ -148,7 +149,7 @@ class RecreateEntityIdsTool(WriteTool):
 
         async def async_affects() -> dict[str, Any]:
             sources = await async_read_sources(
-                hass, self.exposure, user_id, **readable_sources(self.exposure)
+                hass, self.exposure, user_id, **readable_sources(self._runtime)
             )
             used_by = await hass.async_add_executor_job(
                 find_uses, sources, {old_id: old_id for old_id in renames}
@@ -164,6 +165,11 @@ class RecreateEntityIdsTool(WriteTool):
                 "used_by": used_by,
                 **({"follows_by_itself": follows} if follows else {}),
                 **({"not_checked": sources.not_checked} if sources.not_checked else {}),
+                **(
+                    {"outside_home_assistant": outside}
+                    if (outside := outside_consumers(hass))
+                    else {}
+                ),
                 "how_found": HOW_FOUND,
                 "note": _NOT_CHANGED,
             }

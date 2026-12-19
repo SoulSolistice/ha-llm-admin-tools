@@ -10,6 +10,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 
 from ..actions.yaml_files import YamlFileEditor
+from ..const import YAML_FILES_SUBJECT
 from ..errors import invalid_input, read_failed
 from ..policy.limits import (
     MAX_EXTENDED_RESULT_CHARACTERS,
@@ -32,7 +33,7 @@ from .base import ReadOnlyTool
 from .params import DATA_NOTICE, TEXT, paginate, paging
 from .write_base import WRITE_PARAMS, WritePlan, WriteTool
 
-YAML_SUBJECT = "yaml_files"
+YAML_SUBJECT = YAML_FILES_SUBJECT
 _UNKNOWN_ENTITIES = (
     "These entities do not exist yet, so it does nothing with them until they do: "
     "{entities}. Check for a typo."

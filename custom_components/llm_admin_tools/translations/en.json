@@ -146,6 +146,9 @@
     "recorder_unavailable": {
       "message": "History is not available because the recorder is not running."
     },
+    "replacement_invalid": {
+      "message": "{old} cannot be replaced with {new}: both must be entity IDs of the same domain, and not the same one."
+    },
     "redacted_value": {
       "message": "The request holds {marker}, which stands in for a value that was withheld. Saving it would destroy that value. Leave the field out, or state a new value."
     },

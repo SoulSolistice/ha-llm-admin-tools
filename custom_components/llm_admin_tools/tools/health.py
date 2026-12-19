@@ -62,7 +62,7 @@ class GetHealthReportTool(BaseTool):
     ) -> dict[str, Any]:
         """Return what names an entity that does not exist."""
         sources = await async_read_sources(
-            hass, self.exposure, user_id, **readable_sources(self.exposure)
+            hass, self.exposure, user_id, **readable_sources(self._runtime)
         )
         rows = await async_find_missing(
             hass,

@@ -25,6 +25,7 @@ from .write_dashboards import WriteDashboardTool
 from .write_definitions import WriteDefinitionTool
 from .write_entity_ids import RecreateEntityIdsTool
 from .write_helpers import WriteHelperTool
+from .write_references import ReplaceReferencesTool
 from .write_registries import (
     UpdateDeviceTool,
     UpdateEntityTool,
@@ -100,9 +101,10 @@ _TASKS = (
     ),
     _Task(
         "Give entities the IDs Home Assistant would make now, then fix what uses them",
-        (RecreateEntityIdsTool, FindReferencesTool),
+        (RecreateEntityIdsTool, ReplaceReferencesTool, FindReferencesTool),
         "Use dry_run first: affects lists what names each old ID, which does not "
-        "change by itself.",
+        "change by itself. Then give replace_references the old and new IDs, dry_run "
+        "first, and check with find_references that nothing names an old ID.",
     ),
     _Task(
         "Edit a YAML file, such as a package, templates.yaml or a blueprint",

@@ -20,22 +20,14 @@ async def async_removal_report(
     policy: ExposurePolicy,
     user_id: str | None,
     members: Members,
-    *,
-    read_definitions: bool,
-    read_dashboards: bool,
+    **readable: Any,
 ) -> dict[str, Any]:
     """Return what would go, and what names it.
 
     This informs and does not refuse, so what cannot be read is stated, not raised.
     Everything in ``members`` has passed the check that it may be changed, and so seen.
     """
-    sources = await async_read_sources(
-        hass,
-        policy,
-        user_id,
-        read_definitions=read_definitions,
-        read_dashboards=read_dashboards,
-    )
+    sources = await async_read_sources(hass, policy, user_id, **readable)
     used_by = await hass.async_add_executor_job(
         find_uses, sources, names_of_members(members)
     )

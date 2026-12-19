@@ -26,6 +26,7 @@ from .write_dashboards import WriteDashboardTool
 from .write_definitions import WriteDefinitionTool
 from .write_entity_ids import RecreateEntityIdsTool
 from .write_helpers import WriteHelperTool
+from .write_references import ReplaceReferencesTool
 from .write_registries import (
     UpdateDeviceTool,
     UpdateEntityTool,
@@ -65,6 +66,7 @@ WRITE_TOOL_CLASSES: tuple[type[WriteTool], ...] = (
     WriteDefinitionTool,
     UpdateEntityTool,
     RecreateEntityIdsTool,
+    ReplaceReferencesTool,
     UpdateDeviceTool,
     WriteRegistryItemTool,
     WriteHelperTool,

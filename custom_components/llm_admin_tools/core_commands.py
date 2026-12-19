@@ -59,6 +59,7 @@ ALLOWED_COMMANDS = frozenset(
         "config/entity_registry/update",
         "config_entries/disable",
         "config_entries/update",
+        "energy/save_prefs",
         "frontend/get_system_data",
         "frontend/set_system_data",
         "lovelace/config",

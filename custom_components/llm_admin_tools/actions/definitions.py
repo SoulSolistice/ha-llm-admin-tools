@@ -70,6 +70,8 @@ _KINDS = {
     SCRIPT_DOMAIN: _Kind(SCRIPT_CONFIG_PATH, SCRIPT_DOMAIN, False),
 }
 EDITABLE_KINDS = tuple(_KINDS)
+# The files the UI keeps these in, relative to the configuration folder.
+DEFINITION_FILES = frozenset(spec.path for spec in _KINDS.values())
 
 
 def _read_file(path: str) -> Any:

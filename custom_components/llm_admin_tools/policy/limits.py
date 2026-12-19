@@ -75,6 +75,15 @@ MAX_YAML_FILES_LISTED = 500
 MAX_YAML_CHECK_ERRORS = 5
 # Entity IDs recreated in one change; a robot vacuum alone can have a hundred and more.
 MAX_RECREATED_ENTITY_IDS = 200
+# Devices whose entity IDs one call recreates together, so that no two take one ID.
+MAX_RECREATED_DEVICES = 50
+# Old entity IDs one call replaces, and the places it changes; more takes more calls.
+MAX_REPLACEMENTS = 50
+MAX_REPLACED_PLACES = 50
+# Values or lines a report of a change lists; it says how many more there are.
+MAX_REPORTED_CHANGES = 200
+# Pieces of text, or values, one edit or patch changes.
+MAX_EDITS = 50
 
 # Above this, a service is described without the options of its fields.
 MAX_SERVICE_DESCRIPTION_CHARACTERS = 4000
