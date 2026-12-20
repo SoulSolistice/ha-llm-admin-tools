@@ -10,6 +10,7 @@ from homeassistant.helpers import llm
 
 from ..errors import invalid_input
 from ..policy.definition_guard import reaches_outside
+from ..policy.members import Members
 from ..queries.helpers import async_read_helpers, helper_entity_id
 from .helpers import HELPER_KIND
 from .params import TEXT
@@ -103,6 +104,7 @@ class WriteHelperTool(WriteTool):
             raise invalid_input("picture_link_refused")
         user_id = llm_context.context.user_id if llm_context.context else None
         before = None
+        entity_id = None
         target = ""
         stated = dict(fields)
         if operation != "create":
@@ -138,6 +140,12 @@ class WriteHelperTool(WriteTool):
             summary=change_summary(f"{operation} {kind}{target}", stated),
             before=before,
             apply=async_apply,
+            # Its entity goes with it, and what names that stops working.
+            affects=(
+                self.removal_report(hass, llm_context, Members([], [], (entity_id,)))
+                if operation == "delete" and entity_id is not None
+                else None
+            ),
             warnings=(
                 (_INITIAL.format(kind=kind),)
                 if kind.startswith("input_") and "initial" in fields

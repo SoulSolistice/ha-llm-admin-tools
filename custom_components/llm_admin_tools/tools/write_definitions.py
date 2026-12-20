@@ -11,6 +11,7 @@ from homeassistant.helpers import llm
 from ..actions.definitions import EDITABLE_KINDS
 from ..errors import invalid_input
 from ..policy.definition_guard import check_definition
+from ..policy.members import Members
 from ..policy.patching import CONFIG_PATCH, apply_patch
 from ..policy.redaction import REDACTED
 from ..policy.withheld import restore_withheld
@@ -123,7 +124,19 @@ class WriteDefinitionTool(WriteTool):
             async def async_delete() -> None:
                 await editor.async_delete(kind, key, context)
 
-            return WritePlan(summary=summary, before=before, apply=async_delete)
+            return WritePlan(
+                summary=summary,
+                before=before,
+                apply=async_delete,
+                # Others may run a script or turn an automation on or off by its ID.
+                affects=(
+                    self.removal_report(
+                        hass, llm_context, Members([], [], (entity_id,))
+                    )
+                    if entity_id is not None
+                    else None
+                ),
+            )
 
         if operation == "patch":
             if "changes" not in args:

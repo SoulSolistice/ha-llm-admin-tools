@@ -170,6 +170,8 @@ async def test_script_life_cycle(hass: HomeAssistant, call_tool: CallTool) -> No
         config={**config, "alias": "Changed"},
     )
     assert load_yaml(hass.config.path("scripts.yaml"))["made"]["alias"] == "Changed"
+    dry = await _write(call_tool, "script", "delete", id="made", dry_run=True)
+    assert dry.data["affects"]["entities"]["items"] == ["script.made"]
     await _write(call_tool, "script", "delete", id="made")
     await hass.async_block_till_done()
     assert hass.states.get("script.made") is None

@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import probatio
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
@@ -129,9 +130,13 @@ async def test_refuses_what_is_no_rename(
         {"sensor.old": "light.lamp"},
         {"sensor.new": "sensor.new"},
         {"not an id": "sensor.new"},
-        {"sensor.old": 5},
     ):
         assert await _refusal(call_tool, replacements) == "replacement_invalid"
+    # Its parameters say each new ID is text, so anything else is not taken.
+    with pytest.raises(probatio.Invalid):
+        await call_tool(
+            "replace_references", replacements={"sensor.old": 5}, reason=_REASON
+        )
     assert await _refusal(call_tool, {"sensor.old": "sensor.none"}) == (
         "entity_not_found"
     )

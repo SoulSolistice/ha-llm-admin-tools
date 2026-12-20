@@ -496,13 +496,15 @@ async def test_helper_life_cycle(
         reason=_REASON,
     )
     assert updated.data["before"]["name"] == "Made"
-    await call_tool(
+    deleted = await call_tool(
         "write_helper",
         kind="input_boolean",
         operation="delete",
         item_id=item_id,
         reason=_REASON,
     )
+    # Its entity goes with it, as with any other removal.
+    assert deleted.data["affects"]["entities"]["items"] == ["input_boolean.made"]
     await hass.async_block_till_done()
     assert hass.states.get("input_boolean.made") is None
 

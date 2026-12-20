@@ -46,6 +46,8 @@ WRITE_PARAMS: dict[Any, Any] = {
     ): bool,
 }
 DELETE_OPERATIONS = frozenset({"delete", "delete_config"})
+# Those that change only part of something, which a client states as edits or changes.
+_PARTIAL_OPERATIONS = frozenset({"edit", "patch", "patch_config"})
 
 
 @dataclass(slots=True, frozen=True, kw_only=True)
@@ -191,12 +193,18 @@ class WriteTool(BaseTool):
             args, kept = await self.async_keep_withheld(hass, args, llm_context)
 
         plan = await self.async_plan(hass, args, llm_context)
+        has_diff = plan.before is not None and plan.after is not None
+        # A client that changed only part has the rest, and the diff undoes the part.
+        # The whole of a long file would fill its context with every edit.
+        shows_before = plan.before is not None and not (
+            has_diff and args.get("operation") in _PARTIAL_OPERATIONS
+        )
         outcome: dict[str, Any] = {
             "summary": plan.summary,
-            **({"before": plan.before} if plan.before is not None else {}),
+            **({"before": plan.before} if shows_before else {}),
             **(
                 {"diff": self.describe_changes(plan.before, plan.after)}
-                if plan.before is not None and plan.after is not None
+                if has_diff
                 else {}
             ),
             # Once it is done, there is nothing left to report on.

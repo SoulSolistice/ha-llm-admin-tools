@@ -193,6 +193,8 @@ async def test_edits_a_yaml_file_around_what_is_withheld(
         "+    name: Faster",
         f"     # pin {REDACTED}",
     ]
+    # The client has the rest of the file, so it is not sent back with every edit.
+    assert "before" not in done
     assert package.read_text(encoding="utf-8").endswith(f"# pin {SECRET_VALUE}\n")
 
     with pytest.raises(HomeAssistantError) as err:
@@ -243,6 +245,7 @@ async def test_patches_a_dashboard_and_a_panel(
     assert done["diff"] == {
         "changes": [{"path": ["views", 0, "title"], "before": "One", "after": "Two"}]
     }
+    assert "before" not in done
     with pytest.raises(HomeAssistantError) as err:
         await patch("made-up")
     assert err.value.translation_key == "patch_changes_required"
@@ -293,6 +296,20 @@ async def test_patches_an_automation_keeping_what_is_withheld(
     assert done["diff"] == {
         "changes": [{"path": ["alias"], "before": "Old", "after": "New"}]
     }
+    assert "before" not in done
+    # Replacing the whole of it still gives what was there, to undo it with.
+    replaced = (
+        await call_tool(
+            "write_definition",
+            kind="automation",
+            operation="update",
+            id="patched",
+            config={**config, "alias": "New"},
+            reason=_REASON,
+            dry_run=True,
+        )
+    ).data
+    assert replaced["before"]["alias"] == "New"
     stored = (everything / "automations.yaml").read_text(encoding="utf-8")
     assert SECRET_VALUE in stored
     assert "New" in stored

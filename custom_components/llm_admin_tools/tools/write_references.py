@@ -134,7 +134,8 @@ class ReplaceReferencesTool(WriteTool):
             probatio.Required(
                 "replacements",
                 description="Each old entity ID, with the entity ID it is now.",
-            ): probatio.All(dict, probatio.Length(min=1, max=MAX_REPLACEMENTS)),
+                # A mapping of text to text, so that clients are told it is an object.
+            ): probatio.All({str: str}, probatio.Length(min=1, max=MAX_REPLACEMENTS)),
             **WRITE_PARAMS,
         }
     )
@@ -151,12 +152,12 @@ class ReplaceReferencesTool(WriteTool):
             self.subjects[0],
         )
 
-    def _replacements(self, stated: Mapping[Any, Any]) -> dict[str, str]:
+    def _replacements(self, stated: Mapping[str, str]) -> dict[str, str]:
         """Return the replacements, each one checked."""
         replacements = {}
         for raw_old, raw_new in stated.items():
-            old = str(raw_old).strip().lower()
-            new = str(raw_new).strip().lower() if isinstance(raw_new, str) else ""
+            old = raw_old.strip().lower()
+            new = raw_new.strip().lower()
             if (
                 not valid_entity_id(old)
                 or not valid_entity_id(new)

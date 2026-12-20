@@ -383,7 +383,9 @@ What a client writes in a file is held to the same choices as everything else:
 6. **The result includes the previous state**, where that is cheap to get, so a client can
    undo the change, and a `diff` of what changes: changed lines of a file, or changed values
    of a configuration by the path that leads to them. Both sides are withheld first, so a
-   diff never shows what the result would not. If that or the result is too long to return, `before_left_out`,
+   diff never shows what the result would not. An `edit`, `patch` or `patch_config` gives
+   only the diff, which is enough to undo it, rather than the whole file or configuration
+   again. If that or the result is too long to return, `before_left_out`,
    `affects_left_out` or `result_left_out` says so, because a client told that a completed
    change had failed would make it again. Service calls carry the caller's identity, so the
    logbook, and from 2026.11 Action history, show who made them.
