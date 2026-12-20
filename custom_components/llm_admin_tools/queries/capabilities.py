@@ -43,7 +43,11 @@ _WITHHELD_MEANS = {
         "recognized in text"
     ),
     "values in secrets.yaml": "Each value of 6 or more characters from that file",
-    "location": "Coordinates and altitude",
+    "location": (
+        "Coordinates and altitude, the position of the sun, the times of sunrise, "
+        "sunset and the like, the places of travel-time sensors, and the address "
+        "of a phone's geocoded location"
+    ),
     "personal details": (
         "Email addresses, user names, phone numbers and public IP addresses"
     ),

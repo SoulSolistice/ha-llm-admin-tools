@@ -21,6 +21,7 @@ from ..policy.limits import (
     MAX_TEXT_FILTER_LENGTH,
     MIN_REASON_LENGTH,
 )
+from ..policy.location_states import require_history_without_location
 from ..queries.extended_history import (
     STATISTICS_PERIOD_SECONDS,
     async_get_extended_changes,
@@ -117,6 +118,7 @@ class GetExtendedHistoryTool(ReadOnlyTool):
         """Return the history of the entity."""
         entity_id = require_valid_entity_id(args["entity_id"])
         require_history_readable(hass, self.exposure, entity_id)
+        require_history_without_location(hass, self.exposure, entity_id)
         start = parse_time(args["start"])
         end = _resolve_end(args, start)
         async with self._one_at_a_time:

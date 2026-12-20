@@ -54,6 +54,7 @@ def _matches(
     conditions: EntityFilter,
     *,
     scrub: Callable[[str], str],
+    shown_state: Callable[[str, str], str],
 ) -> bool:
     """Return if what a client would see of an entity meets the conditions.
 
@@ -63,7 +64,10 @@ def _matches(
         return False
     if conditions.device_id is not None and device_id != conditions.device_id:
         return False
-    if conditions.state is not None and scrub(state.state) != conditions.state:
+    if (
+        conditions.state is not None
+        and shown_state(state.entity_id, state.state) != conditions.state
+    ):
         return False
     if conditions.search is None:
         return True
@@ -90,7 +94,9 @@ def list_entities(
     policy: ExposurePolicy,
     conditions: EntityFilter,
     include_last_changed: bool,
+    *,
     scrub: Callable[[str], str],
+    shown_state: Callable[[str, str], str],
 ) -> tuple[list[dict[str, Any]], int]:
     """Return summaries of entities that have a state, sorted by entity ID.
 
@@ -108,7 +114,13 @@ def list_entities(
         device_id = entry.device_id if entry is not None else None
         other_names = _other_names(entry)
         if not _matches(
-            state, other_names, area_id, device_id, conditions, scrub=scrub
+            state,
+            other_names,
+            area_id,
+            device_id,
+            conditions,
+            scrub=scrub,
+            shown_state=shown_state,
         ):
             continue
         if not conditions.include_diagnostic and _is_background(entry):

@@ -1,20 +1,55 @@
 """Withhold sensitive values from everything a tool returns.
 
 Credentials are always withheld. Location, personal and network details are
-categories the user can turn on or off, see ``settings.py``.
+categories the user can turn on or off, see ``settings.py``. What the states of some
+entities give away about the location, such as the sun's, is told apart by entity, see
+``location_states.py``.
 """
 
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 import ipaddress
 import re
 from typing import Any
 
+from homeassistant.core import valid_entity_id
+
 from .limits import MAX_SCRUBBED_TEXT_CHARACTERS
 from .settings import ExposureSettings
 
 REDACTED = "**REDACTED**"
+# The field of a state that holds its value, as in {"entity_id": ..., "state": ...}.
+STATE_FIELD = "state"
+# The field of a state that holds its attributes, by name.
+ATTRIBUTES_FIELD = "attributes"
+_ENTITY_ID = "entity_id"
+# The attributes Home Assistant gives an entity to name and show it, which say nothing
+# of what it measures.
+_NAMING_ATTRIBUTES = frozenset(
+    {"device_class", "friendly_name", "icon", "state_class", "unit_of_measurement"}
+)
+
+
+@dataclass(slots=True, frozen=True, kw_only=True)
+class LocatedState:
+    """What of the state of one entity gives away the location."""
+
+    # Fields of the state, such as its value and when it changed.
+    fields: frozenset[str] = frozenset()
+    # Its attributes that do, by name.
+    attributes: frozenset[str] = frozenset()
+    # Or all of them, but those that name and show the entity.
+    every_attribute: bool = False
+
+    def withholds_attribute(self, name: str) -> bool:
+        """Return if the attribute under this name gives away the location."""
+        if self.every_attribute:
+            return name not in _NAMING_ATTRIBUTES
+        return name in self.attributes
+
+
+_NOT_LOCATED = LocatedState()
 
 
 @dataclass(slots=True, frozen=True)
@@ -69,6 +104,7 @@ _LOCATION_KEYS = _KeyNames(
     words=frozenset(
         {
             "altitude",
+            "azimuth",
             "coordinate",
             "coordinates",
             "elevation",
@@ -80,8 +116,20 @@ _LOCATION_KEYS = _KeyNames(
             "longitude",
         }
     ),
-    # As the apps for phones name the coordinates of where a phone is.
-    exact=frozenset({"location"}),
+    exact=frozenset(
+        {
+            # As the apps for phones name the coordinates of where a phone is.
+            "location",
+            # When the sun rises, sets and the like, which the sun's attributes give.
+            # With the time, these give the coordinates back, as do its angles.
+            "next_dawn",
+            "next_dusk",
+            "next_midnight",
+            "next_noon",
+            "next_rising",
+            "next_setting",
+        }
+    ),
 )
 _PERSONAL_KEYS = _KeyNames(
     words=frozenset({"email", "emails", "username"}),
@@ -183,6 +231,26 @@ _IP_ADDRESS = re.compile(
     r"|(?<![\w.:])(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}(?![\w:]|\.\w)",
     re.I,
 )
+# Where a text stands whole, and not as part of a longer word or number: 12.5 counts in
+# "12.5 degrees" and "[12.5, 4]", but not in 112.5, 12.55, 1.12.5 or 10:12.5.
+_WHOLE_START = r"(?<!\w)(?<!\d[.:])"
+_WHOLE_END = r"(?!\w)(?![.:]\d)"
+# The spaces in a text, which a line break can take the place of where text is wrapped,
+# as YAML does. Bounded, as the patterns above are.
+_WRAPPED_SPACE = r"\s{1,100}+"
+
+
+def _whole_texts(texts: Iterable[str]) -> re.Pattern[str] | None:
+    """Return what finds any of these texts where it stands whole, or None for none."""
+    # Longest first, so a text containing another is found whole.
+    alternatives = [
+        _WRAPPED_SPACE.join(map(re.escape, words))
+        for words in (text.split() for text in sorted(texts, key=len, reverse=True))
+        if words
+    ]
+    if not alternatives:
+        return None
+    return re.compile(f"{_WHOLE_START}(?:{'|'.join(alternatives)}){_WHOLE_END}")
 
 
 def _normalize_key(key: str) -> str:
@@ -211,6 +279,7 @@ class LiveValues:
         """Initialize, holding nothing yet."""
         self._redactor = redactor
         self._held: set[str] = set()
+        self._located: set[str] = set()
 
     def add(self, values: Iterable[str]) -> None:
         """Withhold these as well, until released."""
@@ -218,10 +287,22 @@ class LiveValues:
         self._held |= new
         self._redactor.change_live_values(added=new)
 
+    def add_located(self, texts: Iterable[str]) -> None:
+        """Withhold these where they stand whole, until released, if location is.
+
+        What the states of located entities give away, such as a phone's address, to
+        withhold also where text quotes it.
+        """
+        new = set(texts) - self._located
+        self._located |= new
+        self._redactor.change_located_texts(added=new)
+
     def release(self) -> None:
         """Stop withholding what this call held, unless another call holds it."""
         self._redactor.change_live_values(removed=self._held)
+        self._redactor.change_located_texts(removed=self._located)
         self._held = set()
+        self._located = set()
 
 
 class Redactor:
@@ -240,6 +321,12 @@ class Redactor:
         # How many calls hold each value that is withheld for what it is now.
         self._live: Counter[str] = Counter()
         self.change_live_values()
+        self._location = settings.redact_location
+        # What of the states of entities gives away the location, per entity.
+        self._located: Mapping[str, LocatedState] = {}
+        # How many calls hold each text that gives it away now, and what finds them.
+        self._located_texts: Counter[str] = Counter()
+        self._located_pattern: re.Pattern[str] | None = None
         self._personal = settings.redact_personal
         self._network = settings.redact_network
         self._key_categories = [_CREDENTIAL_KEYS]
@@ -275,6 +362,59 @@ class Redactor:
         # Longest first, so a text containing another is removed whole.
         self._literals = tuple(
             sorted(self._fixed_literals | set(self._live), key=len, reverse=True)
+        )
+
+    def change_located_states(self, located: Mapping[str, LocatedState]) -> None:
+        """Withhold what of the states of these entities is located, if location is.
+
+        Which entities those are changes as they are renamed. The mapping is replaced
+        whole, as the live values are.
+        """
+        self._located = dict(located) if self._location else {}
+
+    def change_located_texts(
+        self, *, added: Iterable[str] = (), removed: Iterable[str] = ()
+    ) -> None:
+        """Count texts that give away the location in or out, if location is withheld.
+
+        Such as a phone's address, which a tool passed on can write into its text with
+        no entity ID next to it. What finds them is replaced whole, as the live values
+        are.
+        """
+        if not self._location:
+            return
+        self._located_texts.update(added)
+        self._located_texts.subtract(removed)
+        self._located_texts = +self._located_texts
+        self._located_pattern = _whole_texts(self._located_texts)
+
+    def shown_state(self, entity_id: str, state: str) -> str:
+        """Return the state of an entity as a client is shown it."""
+        if STATE_FIELD in self._located.get(entity_id, _NOT_LOCATED).fields:
+            return REDACTED
+        return self.scrub_text(state)
+
+    def _located_of(self, value: dict[str, Any]) -> LocatedState:
+        """Return what is withheld from a state, or from what quotes one.
+
+        Such as a state in a trace, or a condition on it in an automation.
+        """
+        entity_id = value.get(_ENTITY_ID)
+        if not isinstance(entity_id, str):
+            return _NOT_LOCATED
+        return self._located.get(entity_id, _NOT_LOCATED)
+
+    def _is_located_state(self, key: str, item: Any) -> bool:
+        """Return if a value is the withheld state of the entity it is listed under.
+
+        As in {"sensor.sun_next_rising": "2026-12-21T07:15:00+00:00"}. An entity ID is
+        no state, as in {"sensor.sun_next_rising": "sensor.home_sun_next_rising"}, which
+        maps an old ID to a new one.
+        """
+        return (
+            isinstance(item, str)
+            and STATE_FIELD in self._located.get(key, _NOT_LOCATED).fields
+            and not valid_entity_id(item)
         )
 
     def is_sensitive_key(self, key: str) -> bool:
@@ -313,6 +453,8 @@ class Redactor:
             return REDACTED
         for literal in self._literals:
             text = text.replace(literal, REDACTED)
+        if (located := self._located_pattern) is not None:
+            text = located.sub(REDACTED, text)
         for pattern, replacement in _CREDENTIAL_PATTERNS:
             text = pattern.sub(replacement, text)
         text = _QUOTED_FIELD.sub(self._mask_quoted_field, text)
@@ -329,12 +471,29 @@ class Redactor:
         if isinstance(value, str):
             return self.scrub_text(value)
         if isinstance(value, dict):
-            return {
-                self.scrub_text(key): (
-                    REDACTED if self.is_sensitive_key(key) else self.redact(item)
-                )
-                for key, item in value.items()
-            }
+            return self._redact_dict(value)
         if isinstance(value, list):
             return [self.redact(item) for item in value]
         return value
+
+    def _redact_dict(
+        self, value: dict[str, Any], attributes_of: LocatedState = _NOT_LOCATED
+    ) -> dict[str, Any]:
+        """Return a redacted copy of a dict, which may hold the attributes of a state.
+
+        Which of those give away the location only the state they are in tells.
+        """
+        located = self._located_of(value)
+        return {
+            self.scrub_text(key): (
+                REDACTED
+                if key in located.fields
+                or attributes_of.withholds_attribute(key)
+                or self.is_sensitive_key(key)
+                or self._is_located_state(key, item)
+                else self._redact_dict(item, located)
+                if key == ATTRIBUTES_FIELD and isinstance(item, dict)
+                else self.redact(item)
+            )
+            for key, item in value.items()
+        }

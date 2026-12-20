@@ -135,12 +135,42 @@ more:
 
 | Setting | Default | What it withholds |
 | --- | --- | --- |
-| Withhold location | On | Coordinates and altitude, also under the names `location` and `coordinates` |
+| Withhold location | On | Coordinates and altitude, also under the names `location` and `coordinates`; the position of the sun and the times of sunrise, sunset and the like; the places of travel-time sensors and the address of a phone (see below) |
 | Withhold personal details | On | Email addresses, user names, phone numbers and public IP addresses |
 | Withhold network details | Off | Private IP addresses, MAC addresses, network names and host names, which often help when diagnosing problems |
 | Also withhold values from ESPHome's secrets file | On | Values in `esphome/secrets.yaml` |
 | Key name to withhold | Empty | The value under these names, such as `serial` |
 | Text to withhold | Empty | This exact text of at least 2 characters, wherever it appears, such as a host name |
+
+**Withhold location** also covers what the Sun integration works out from the home's
+coordinates, because that gives them back closely: solar noon gives the longitude, the
+length of the day the latitude. Withheld are the sun's angles (`azimuth` and `elevation`)
+and the times of its events (`next_rising`, `next_setting`, `next_dawn`, `next_dusk`,
+`next_noon` and `next_midnight`) wherever they appear under those names, the values of the
+Sun integration's sensors, when any of its entities last changed, and their history.
+Whether the sun is above or below the horizon, and whether it is rising, stays readable.
+
+It also covers places held under names too common to withhold everywhere. These are
+recognized by the integration that made the entity, also after it is renamed:
+
+- A travel-time sensor of Waze, Google Maps or HERE names where its route starts and ends,
+  often the home, by its coordinates or address. Its attributes `origin`, `destination`
+  and `route` are withheld. HERE has a sensor for each of the two places, whose state is
+  the place's name: that state is withheld, and its history cannot be read. How long the
+  route takes and how far it is stay readable, history included, because a history holds
+  no attributes.
+- The companion app's geocoded location sensor holds the address where a phone is. Its
+  state is withheld, and so is every attribute, such as the street, postal code and
+  locality, except those that name and show it, such as its friendly name and icon. Its
+  history cannot be read.
+
+The values of the Sun integration's sensors, these places and the parts of the address are
+also withheld where text quotes them with no entity ID next to them, as Assist's
+`GetLiveContext` does for the entities exposed to Assist. They are recognized as the state
+holds them, and as Assist writes them: a time in the home's time zone, a number at the
+precision it is shown with. A value counts only where it stands whole, not as part of a
+longer word or number, and a line break counts as a space, as where YAML wraps a long
+address.
 
 Text longer than 100,000 characters is withheld entirely, because scanning it would block
 Home Assistant. The same applies to anything nested more than 32 levels deep.
@@ -637,6 +667,24 @@ administrator, and an administrator can do all of the above.
   trace or log record still holds. While the entity is unavailable, its history can be read.
 - With **Withhold location** on, anything under a key named `location` is withheld, also
   where it is the place of a calendar event and no coordinates.
+- With **Withhold location** on, the time at which something happened can still show when
+  the sun rose or set: an automation with a sun trigger has traces that start then, and a
+  light it turns on has history from then. Another integration that works out sunrise or
+  where the sun is, such as a weather integration, is recognized only where it uses the
+  Sun integration's names.
+- With **Withhold location** on, an integration that gives a place under names of its own
+  is not recognized. A public transport integration shows the name of the stop it reads
+  departures from, which is often near the home.
+- What is withheld by entity, such as the sun's times or a phone's address, is recognized
+  in text only as the state holds it or as Assist writes it. Text that writes it another
+  way, such as a template that formats the time, still shows it, and so does text that
+  quotes an attribute that is not text, such as the coordinates the geocoded location
+  sensor gives. A value of a single character is not withheld in text, and neither is a
+  part of an address of up to 3 digits or 2 letters, such as a house number or a country
+  code: alone it says little, and it would cut into dates and numbers everywhere. Where a
+  result names the entity, these are withheld too. While these are withheld, the same
+  value elsewhere is withheld too, such as a temperature that equals the sun's elevation
+  at that moment.
 - `list_helpers` withholds tag IDs, because anyone who knows one can act as if the tag had
   been scanned. A client can only change a tag whose ID it already knows.
 

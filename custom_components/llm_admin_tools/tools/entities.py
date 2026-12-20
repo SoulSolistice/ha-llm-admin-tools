@@ -72,7 +72,8 @@ class ListEntitiesTool(ReadOnlyTool):
             self.exposure,
             conditions,
             args["include_last_changed"],
-            self._runtime.redactor.scrub_text,
+            scrub=self._runtime.redactor.scrub_text,
+            shown_state=self._runtime.redactor.shown_state,
         )
         return {**paginate(summaries, args), "left_out_by_default": left_out}
 

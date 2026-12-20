@@ -4,6 +4,7 @@
   "after_dependencies": [
     "automation",
     "config",
+    "energy",
     "hassio",
     "lovelace",
     "recorder",

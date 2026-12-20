@@ -19,6 +19,8 @@ from ..policy.access import async_require_admin
 from ..policy.credential_states import credential_values
 from ..policy.exposure import ExposurePolicy
 from ..policy.limits import MAX_RESULT_CHARACTERS
+from ..policy.location_states import located_states, located_texts
+from ..policy.redaction import LiveValues
 from ..serialization import to_json_safe
 
 READ_ONLY_ANNOTATIONS = llm.ToolAnnotations(
@@ -96,6 +98,18 @@ class GuardedTool(llm.Tool):
             raise read_failed("tools_outdated")
 
     @final
+    def _withhold_current(self, hass: HomeAssistant, live: LiveValues) -> None:
+        """Withhold for this call what is sensitive for what it is right now.
+
+        Passwords held as states, and what of the states of entities gives away the
+        location: by entity where a result gives one, and as text anywhere.
+        """
+        live.add(credential_values(hass))
+        located = located_states(hass)
+        self._runtime.redactor.change_located_states(located)
+        live.add_located(located_texts(hass, located))
+
+    @final
     @override
     async def async_call(
         self,
@@ -107,24 +121,26 @@ class GuardedTool(llm.Tool):
         success = False
         reason: str | None = None
         # Whatever a result or an error then quotes, these are not among it.
-        live = self._runtime.redactor.hold()
+        redactor = self._runtime.redactor
+        live = redactor.hold()
         try:
             await async_require_admin(hass, llm_context)
             self._require_current(hass)
             self._runtime.audit.require_capacity()
-            live.add(credential_values(hass))
+            self._withhold_current(hass, live)
             args = self._arguments(tool_input.tool_args)
             reason = self._stated_reason(args)
             data, failed = await self._async_answer(hass, args, llm_context)
             # A call can have set one, and its result then gives the old and the new.
-            live.add(credential_values(hass))
+            # Or renamed a located entity, which its result then names as it is now.
+            self._withhold_current(hass, live)
             result = await hass.async_add_executor_job(self._prepare_result, data, args)
             success = not failed
             return llm.ToolResult(data=result, error=failed)
         except (HomeAssistantError, probatio.Invalid) as err:
             # These say why a call failed, which a client needs, but can quote anything.
             message = str(err)
-            scrubbed = self._runtime.redactor.scrub_text(message)
+            scrubbed = redactor.scrub_text(message)
             if scrubbed == message:
                 raise
             raise HomeAssistantError(scrubbed) from None

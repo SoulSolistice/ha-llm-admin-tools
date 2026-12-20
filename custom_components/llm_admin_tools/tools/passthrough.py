@@ -15,6 +15,7 @@ from homeassistant.util import slugify
 from ..const import DOMAIN, LOGGER
 from ..models import RuntimeData
 from ..policy.credential_states import credential_values
+from ..policy.location_states import located_states, located_texts
 from .base import GuardedTool
 from .catalog import READ_TOOL_CLASSES, TOOL_CLASSES_FOR_CHANGES
 
@@ -176,7 +177,11 @@ async def async_passed_on(
     # Assistant refuses the merge. It names by the API's id, or its name before
     # 2026.11, slugified without an underscore, so what precedes __ here has one.
     counts = Counter(tool.name for _, tools in chosen for tool in tools)
-    live = runtime.redactor.hold(credential_values(hass) if settings.prompts else ())
+    live = runtime.redactor.hold()
+    if settings.prompts:
+        # Instructions can quote states, such as a password or a phone's address.
+        live.add(credential_values(hass))
+        live.add_located(located_texts(hass, located_states(hass)))
     try:
         return await _async_wrap(hass, runtime, chosen, counts, passed)
     finally:

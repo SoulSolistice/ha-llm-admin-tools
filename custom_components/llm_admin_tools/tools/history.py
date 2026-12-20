@@ -20,6 +20,7 @@ from ..policy.limits import (
     MAX_HISTORY_SUMMARY_POINTS,
     MAX_HISTORY_WINDOW,
 )
+from ..policy.location_states import require_history_without_location
 from ..queries.history import async_get_history, recorder_running
 from .base import ReadOnlyTool
 from .params import DATA_NOTICE, TEXT, parse_time, require_valid_entity_id
@@ -100,6 +101,7 @@ class GetEntityHistoryTool(ReadOnlyTool):
         for entity_id in args["entity_ids"]:
             require_valid_entity_id(entity_id)
             require_history_readable(hass, self.exposure, entity_id)
+            require_history_without_location(hass, self.exposure, entity_id)
         start, end = _resolve_window(args)
         return {
             "start": start,

@@ -116,6 +116,9 @@
     "history_withheld": {
       "message": "The state of {entity_id} is a password or the like, so its history is withheld."
     },
+    "history_withheld_location": {
+      "message": "The history of {entity_id} gives away a location: when the sun rose and set, which shows where the home is, or the places and addresses it held. Location is withheld, so this history is too."
+    },
     "in_use_by_protected": {
       "message": "This is in use by something that cannot be changed, so it cannot be changed or deleted either."
     },
@@ -371,7 +374,7 @@
         "data_description": {
           "extra_redacted_keys": "The value stored under these names is withheld, for example ap or serial. Upper case and separators are ignored.",
           "extra_redacted_text": "This exact text is removed wherever it appears, for example a hostname, a network name or an account name.",
-          "redact_location": "Coordinates and altitude, on people, zones, trackers and everything else.",
+          "redact_location": "Coordinates and altitude, on people, zones, trackers and everything else. Also the position of the sun and the times of sunrise, sunset and the like, which give away where the home is, the places of travel-time sensors, and the address of a phone's geocoded location.",
           "redact_network": "Private IP addresses, MAC addresses, network names and hostnames. These often help when diagnosing problems.",
           "redact_personal": "Email addresses, user names, phone numbers and public IP addresses. A version number with four parts can look like an IP address and be hidden too.",
           "scrub_esphome_secrets": "esphome/secrets.yaml, as well as secrets.yaml, which is always used. A value needs at least 6 characters to be recognized."
