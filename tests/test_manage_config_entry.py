@@ -33,6 +33,23 @@ async def source(
     return entry
 
 
+async def test_an_update_shows_what_changes(
+    call_tool: CallTool, source: MockConfigEntry
+) -> None:
+    """A dry run of an update shows each field it would change, and only those."""
+    result = await call_tool(
+        "manage_config_entry",
+        entry_id=source.entry_id,
+        operation="update",
+        fields={"title": "Other", "pref_disable_new_entities": False},
+        reason=_REASON,
+        dry_run=True,
+    )
+    assert result.data["diff"] == {
+        "changes": [{"path": ["title"], "before": "Mock Title", "after": "Other"}]
+    }
+
+
 async def _update(call_tool: CallTool, entry: MockConfigEntry, **fields: Any) -> None:
     await call_tool(
         "manage_config_entry",

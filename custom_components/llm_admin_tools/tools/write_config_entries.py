@@ -63,6 +63,8 @@ class ManageConfigEntryTool(WriteTool):
             "title": entry.title,
             "state": entry.state,
             "disabled_by": entry.disabled_by,
+            "pref_disable_new_entities": entry.pref_disable_new_entities,
+            "pref_disable_polling": entry.pref_disable_polling,
         }
 
         async def async_reload() -> dict[str, bool]:
@@ -96,6 +98,9 @@ class ManageConfigEntryTool(WriteTool):
         return WritePlan(
             summary=summary,
             before=before,
+            after=(
+                {**before, **args.get("fields", {})} if operation == "update" else None
+            ),
             apply=apply,
             affects=(
                 self.removal_report(

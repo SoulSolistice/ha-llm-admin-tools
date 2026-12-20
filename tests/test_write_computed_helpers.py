@@ -72,6 +72,9 @@ async def test_derivative_life_cycle(hass: HomeAssistant, call_tool: CallTool) -
     )
     await hass.async_block_till_done()
     assert updated["before"]["round"] == 2
+    assert updated["diff"] == {
+        "changes": [{"path": ["round"], "before": 2, "after": 1}]
+    }
     assert entry.options["round"] == 1
     assert entry.options["time_window"] == {"minutes": 10}
 

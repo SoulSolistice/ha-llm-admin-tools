@@ -155,6 +155,7 @@ class WriteComputedHelperTool(WriteTool):
                     f"update {entry.domain} entry {entry.entry_id}", fields
                 ),
                 before=dict(entry.options),
+                after=stated,
                 apply=async_update,
                 warnings=warnings,
             )

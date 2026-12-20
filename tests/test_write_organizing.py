@@ -101,6 +101,57 @@ async def test_update_entity(
 
 
 @pytest.mark.usefixtures("websocket")
+async def test_updates_show_what_changes(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    call_tool: CallTool,
+    entity: er.RegistryEntry,
+    entity_registry: er.EntityRegistry,
+    device: dr.DeviceEntry,
+    label_registry: lr.LabelRegistry,
+) -> None:
+    """A dry run shows each field of the entry it would change, as core changes it."""
+    await apply_options(hass, init_integration, write_subjects=["entities", "devices"])
+    label = label_registry.async_create("Outside")
+    entity_registry.async_update_entity(
+        "light.one", categories={"automation": "old", "script": "kept"}
+    )
+    result = await call_tool(
+        "update_entity",
+        entity_id="light.one",
+        new_entity_id="light.two",
+        labels=[label.label_id, label.label_id],
+        categories={"automation": None, "scene": "new", "helpers": None},
+        icon="mdi:lamp",
+        reason=_REASON,
+        dry_run=True,
+    )
+    assert result.data["diff"] == {
+        "changes": [
+            {"path": ["entity_id"], "before": "light.one", "after": "light.two"},
+            {"path": ["icon"], "before": None, "after": "mdi:lamp"},
+            {"path": ["labels", 0], "after": label.label_id},
+            {"path": ["categories", "automation"], "before": "old"},
+            {"path": ["categories", "scene"], "after": "new"},
+        ]
+    }
+    result = await call_tool(
+        "update_device",
+        device_id=device.id,
+        name_by_user="Mine",
+        labels=[label.label_id],
+        reason=_REASON,
+        dry_run=True,
+    )
+    assert result.data["diff"] == {
+        "changes": [
+            {"path": ["name_by_user"], "before": None, "after": "Mine"},
+            {"path": ["labels", 0], "after": label.label_id},
+        ]
+    }
+
+
+@pytest.mark.usefixtures("websocket")
 async def test_core_refuses_what_it_refuses(
     hass: HomeAssistant,
     init_integration: MockConfigEntry,

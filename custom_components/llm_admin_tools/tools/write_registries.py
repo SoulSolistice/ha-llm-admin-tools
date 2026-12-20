@@ -77,6 +77,30 @@ def _changes(args: Mapping[str, Any], names: tuple[str, ...]) -> dict[str, Any]:
     return {name: args[name] for name in names if name in args}
 
 
+def _entity_after(
+    before: Mapping[str, Any], fields: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Return the registry entry of an entity as an update would leave it."""
+    after = {**before}
+    for name, value in fields.items():
+        if name == "new_entity_id":
+            after["entity_id"] = value
+        elif name == "labels":
+            after["labels"] = sorted(set(value))
+        elif name == "categories":
+            # Core sets the scopes stated, and takes out those stated as null.
+            categories = dict(before["categories"])
+            for scope, category_id in value.items():
+                if category_id is None:
+                    categories.pop(scope, None)
+                else:
+                    categories[scope] = category_id
+            after["categories"] = categories
+        else:
+            after[name] = value
+    return after
+
+
 class UpdateEntityTool(WriteTool):
     """Change how an entity is registered."""
 
@@ -178,6 +202,7 @@ class UpdateEntityTool(WriteTool):
         return WritePlan(
             summary=change_summary(f"update entity {entity_id}", fields),
             before=before,
+            after=_entity_after(before, fields),
             apply=async_apply,
         )
 
@@ -252,6 +277,15 @@ class UpdateDeviceTool(WriteTool):
         return WritePlan(
             summary=change_summary(f"update device {device_id}", fields),
             before=before,
+            after={
+                **before,
+                **fields,
+                **(
+                    {"labels": sorted(set(fields["labels"]))}
+                    if "labels" in fields
+                    else {}
+                ),
+            },
             apply=async_apply,
             affects=(
                 self.removal_report(hass, llm_context, members_of(hass, [], [device]))

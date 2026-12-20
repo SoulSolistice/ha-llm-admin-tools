@@ -26,11 +26,11 @@ from .write_base import WRITE_PARAMS, WritePlan, WriteTool
 
 _NOT_CHANGED = (
     "Nothing that uses an old entity ID is changed, as with the button in Home "
-    "Assistant. Change each place in used_by with write_definition, write_dashboard "
-    "or write_yaml_file, then check with find_references that nothing names an old "
-    "ID. What follows_by_itself lists names an entity by the ID of its registry "
-    "entry, as a device trigger, condition or action does: it keeps working, and "
-    "find_references still lists it. History and statistics follow by themselves."
+    "Assistant. Give replace_references each old and new ID to change the places in "
+    "used_by, then check with find_references that nothing names an old ID. What "
+    "follows_by_itself lists names an entity by the ID of its registry entry, as a "
+    "device trigger, condition or action does: it keeps working, and find_references "
+    "still lists it. History and statistics follow by themselves."
 )
 
 

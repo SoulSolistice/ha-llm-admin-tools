@@ -97,7 +97,8 @@ _TASKS = (
             WriteDashboardTool,
             ManageConfigEntryTool,
         ),
-        "Use dry_run first: it says what would happen, and what a removal affects.",
+        "Use dry_run first: it says what would happen, and what a removal affects. "
+        "To change part of a definition or dashboard, use patch or patch_config.",
     ),
     _Task(
         "Give entities the IDs Home Assistant would make now, then fix what uses them",
@@ -109,7 +110,8 @@ _TASKS = (
     _Task(
         "Edit a YAML file, such as a package, templates.yaml or a blueprint",
         (ReadYamlFileTool, WriteYamlFileTool),
-        "Read the file first, and write it back whole. Use dry_run first.",
+        "Read the file first. Change part of it with edit, or write it back whole "
+        "with update. Use dry_run first.",
     ),
 )
 _SPOOK_TASK = _Task(

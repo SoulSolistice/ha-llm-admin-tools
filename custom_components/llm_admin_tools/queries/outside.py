@@ -6,7 +6,11 @@ from homeassistant.core import HomeAssistant
 
 # What each keeps outside of what the tools read, by the ID of an entity.
 _INTEGRATIONS = {
-    "alexa": "Alexa, set up in YAML, names entities in its entity_config and filter.",
+    "alexa": (
+        "Alexa, through Home Assistant Cloud or YAML, knows each entity by its ID: a "
+        "new ID shows up there as a new device, and routines and groups in the Alexa "
+        "app lose the old one. In YAML, its entity_config and filter name them too."
+    ),
     "apache_kafka": "Apache Kafka sends states under their entity IDs.",
     "azure_data_explorer": "Azure Data Explorer stores states by entity ID.",
     "azure_event_hub": "Azure Event Hub sends states under their entity IDs.",
@@ -18,7 +22,9 @@ _INTEGRATIONS = {
         "sensor platform does, in their own configuration."
     ),
     "google_assistant": (
-        "Google Assistant, set up in YAML, names entities in its entity_config."
+        "Google Assistant, through Home Assistant Cloud or YAML, knows each entity by "
+        "its ID: a new ID shows up there as a new device, without the room and "
+        "routines of the old one. In YAML, its entity_config names them too."
     ),
     "google_pubsub": "Google Pub/Sub sends states under their entity IDs.",
     "graphite": "Graphite stores metrics by entity ID.",
