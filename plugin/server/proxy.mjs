@@ -80,8 +80,10 @@ export class Proxy {
   #shown = new Map();
   #announced;
   #loading;
-  // Settles once Claude Code has loaded the tools it was last told of.
+  // Settles once Claude Code has loaded the tools it was last told of. Not set while there
+  // is nothing to wait for.
   #reload;
+  #reloadTimer;
   // Called once Claude Code has the list it asked for.
   #reloaded = () => {};
   #reachable = true;
@@ -251,13 +253,16 @@ export class Proxy {
   #announce() {
     this.#announced = describe(this.#tools);
     // An answer that waits for this gets to Claude together with the tools it speaks of.
-    this.#reload = new Promise((resolve) => {
-      const timer = setTimeout(resolve, this.#reloadMs);
+    // One that waits already goes on doing so, as it speaks of these tools too.
+    this.#reload ??= new Promise((resolve) => {
       this.#reloaded = () => {
-        clearTimeout(timer);
+        clearTimeout(this.#reloadTimer);
+        this.#reload = undefined;
         resolve();
       };
     });
+    clearTimeout(this.#reloadTimer);
+    this.#reloadTimer = setTimeout(this.#reloaded, this.#reloadMs);
     this.#send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
   }
 

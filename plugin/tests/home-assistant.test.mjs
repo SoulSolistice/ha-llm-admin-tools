@@ -81,9 +81,14 @@ for (const [what, cause] of [
   });
 }
 
-test("it does not try again once a request may have been sent", async (t) => {
-  const ha = await startHomeAssistant(t);
-  failOnce(t, { code: "ETIMEDOUT", syscall: "read" });
-  assert.match(await failure(ha.url), /check whether it did/);
-  assert.equal(ha.requests.length, 0);
-});
+for (const [what, cause] of [
+  ["while reading", { code: "ETIMEDOUT", syscall: "read" }],
+  ["without saying where", { code: "ETIMEDOUT", errors: [] }],
+]) {
+  test(`it does not try again after a failure ${what}`, async (t) => {
+    const ha = await startHomeAssistant(t);
+    failOnce(t, cause);
+    assert.match(await failure(ha.url), /check whether it did/);
+    assert.equal(ha.requests.length, 0);
+  });
+}

@@ -158,5 +158,8 @@ export class HomeAssistant {
 function neverConnected(cause) {
   if (cause?.code === "UND_ERR_CONNECT_TIMEOUT") return true;
   const errors = cause?.errors ?? [cause];
-  return errors.every((error) => ["connect", "getaddrinfo"].includes(error?.syscall));
+  return (
+    errors.length > 0 &&
+    errors.every((error) => ["connect", "getaddrinfo"].includes(error?.syscall))
+  );
 }

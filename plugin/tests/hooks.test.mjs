@@ -104,7 +104,7 @@ test("what it does not understand changes nothing", (t) => {
 
 test("it asks for every tool while the choices cannot be read", (t) => {
   const { file, type, check } = setUp(t);
-  for (const content of ["{", "null", '{"write_helper": "never"}']) {
+  for (const content of ["{", "null", "[]", '["allow"]', '{"write_helper": "never"}']) {
     writeFileSync(file, content);
     assert.equal(check("list_entities"), "ask");
     assert.match(type("allow list_entities"), /cannot be read/);
@@ -141,8 +141,10 @@ test("a choice goes before an option, also one with a pattern", (t) => {
 
 test("options allow nothing while the choices cannot be read", (t) => {
   const { file, check } = setUp(t, { options: { allow_updates: true } });
-  writeFileSync(file, "{");
-  assert.equal(check("update_entity"), "ask");
+  for (const content of ["{", "[]", '["allow"]']) {
+    writeFileSync(file, content);
+    assert.equal(check("update_entity"), "ask");
+  }
 });
 
 test("the options cover every tool that changes something", () => {

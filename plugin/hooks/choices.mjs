@@ -44,6 +44,7 @@ export function readChoices() {
   if (
     choices === null ||
     typeof choices !== "object" ||
+    Array.isArray(choices) ||
     !Object.values(choices).every((decision) => DECISIONS.includes(decision))
   ) {
     throw new Error("permissions.json holds something else than choices");

@@ -9,14 +9,17 @@ import { Proxy } from "../server/proxy.mjs";
 import { startHomeAssistant, TOKEN, tool } from "./fake-home-assistant.mjs";
 
 // A client that lists the tools again when told to only if `follows` is set.
-async function connect(t, { token = TOKEN, checkMs = 0, follows = false } = {}) {
+async function connect(
+  t,
+  { token = TOKEN, checkMs = 0, follows = false, reloadMs = follows ? 60_000 : 10 } = {},
+) {
   const ha = await startHomeAssistant(t);
   const client = { ha, notices: 0, tools: [], answers: new Map() };
   let nextId = 1;
   client.proxy = new Proxy({
     ha: new HomeAssistant(ha.url, token),
     checkMs,
-    reloadMs: follows ? 60_000 : 10,
+    reloadMs,
     onTools: (tools) => (client.saved = tools),
     send(message) {
       if (message.id !== undefined) return client.answers.set(message.id, message);
@@ -106,6 +109,19 @@ test("renewing without a change still has Claude Code load the tools", async (t)
   await client.list();
   assert.deepEqual(await client.renew(), { tools: 2, unchanged: true });
   assert.equal(client.notices, 1);
+});
+
+test("renewals at the same time wait for the same reload", async (t) => {
+  const client = await connect(t, { reloadMs: 60_000 });
+  await client.list();
+  let answered = 0;
+  const renewals = [1, 2].map(() => client.renew().then(() => (answered += 1)));
+  await until(() => client.notices === 2);
+  await wait(20);
+  assert.equal(answered, 0, "neither is answered before the tools were loaded");
+  await client.list();
+  await until(() => answered === 2);
+  await Promise.all(renewals);
 });
 
 test("renewing explains an empty list", async (t) => {

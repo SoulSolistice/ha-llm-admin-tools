@@ -1,7 +1,7 @@
 {
   "name": "ha-llm-admin-tools",
   "displayName": "LLM Admin Tools for Home Assistant",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Use LLM Admin Tools of Home Assistant in Claude Code: keeps the list of tools current, and lets you choose per tool whether Claude asks first.",
   "author": { "name": "SoulSolistice" },
   "homepage": "https://github.com/SoulSolistice/ha-llm-admin-tools/tree/main/plugin",
