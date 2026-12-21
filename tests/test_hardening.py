@@ -32,6 +32,7 @@ from custom_components.llm_admin_tools.queries.definitions import _scene_config
 from custom_components.llm_admin_tools.serialization import to_json_safe
 from custom_components.llm_admin_tools.tools.params import parse_time
 from custom_components.llm_admin_tools.tools.write_base import change_summary
+from custom_components.llm_admin_tools.tools.write_registries import UpdateEntityTool
 from homeassistant.core import HomeAssistant, ServiceCall, State
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
@@ -844,6 +845,31 @@ async def test_a_finished_change_is_not_reported_as_failed(
     assert second.data["before_left_out"] is True
     assert "before" not in second.data
     assert init_integration.runtime_data.journal.recent()[-1]["success"] is True
+
+
+async def test_a_finished_change_fits_when_each_part_just_does(
+    init_integration: MockConfigEntry,
+) -> None:
+    """Parts that are each short enough can be too long together."""
+    tool = UpdateEntityTool(init_integration.runtime_data)
+    # Two more for the quotes around it.
+    part = "x" * (tool.max_result_characters // 4 - 2)
+    outcome = {"done": True, "summary": "s" * MAX_CHANGE_SUMMARY_CHARACTERS}
+    parts = dict.fromkeys(("before", "diff", "affects", "result"), part)
+    result = tool._prepare_result({**outcome, **parts}, {})
+    del parts["before"]
+    assert result == {**outcome, **parts, "before_left_out": True}
+
+    # Warnings are never left out, so more of the rest has to go.
+    outcome["warnings"] = [part, part]
+    result = tool._prepare_result({**outcome, **parts}, {})
+    del parts["diff"], parts["affects"]
+    assert result == {
+        **outcome,
+        **parts,
+        "diff_left_out": True,
+        "affects_left_out": True,
+    }
 
 
 async def test_a_reason_may_quote_what_was_shown(

@@ -46,6 +46,8 @@ WRITE_PARAMS: dict[Any, Any] = {
     ): bool,
 }
 DELETE_OPERATIONS = frozenset({"delete", "delete_config"})
+# What a client can do without once a change is made, in the order it is left out.
+_OPTIONAL_PARTS = ("before", "diff", "affects", "result")
 # Those that change only part of something, which a client states as edits or changes.
 _PARTIAL_OPERATIONS = frozenset({"edit", "patch", "patch_config"})
 
@@ -151,11 +153,21 @@ class WriteTool(BaseTool):
 
         A client told that a change failed would make it again.
         """
-        for key in ("before", "diff", "affects", "result"):
-            size = len(json.dumps(result.get(key), ensure_ascii=False))
-            if size > self.max_result_characters // 4:
-                del result[key]
-                result[f"{key}_left_out"] = True
+
+        def size(value: Any) -> int:
+            return len(json.dumps(value, ensure_ascii=False))
+
+        def leave_out(key: str) -> None:
+            del result[key]
+            result[f"{key}_left_out"] = True
+
+        for key in _OPTIONAL_PARTS:
+            if size(result.get(key)) > self.max_result_characters // 4:
+                leave_out(key)
+        # Together with the rest, such as long warnings, they can still be too long.
+        for key in [key for key in _OPTIONAL_PARTS if key in result]:
+            if size(result) > self.max_result_characters:
+                leave_out(key)
         return result
 
     async def async_keep_withheld(
