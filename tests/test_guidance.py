@@ -19,7 +19,7 @@ from homeassistant.setup import async_setup_component
 from .conftest import HA_2026_11, CallTool, apply_options, async_setup_logbook
 
 _REPORT = "get_capabilities"
-_SKILL = Path(__file__).parents[1] / "skills" / "ha-llm-admin-tools" / "SKILL.md"
+_SKILL = Path(__file__).parents[1] / "plugin/skills/ha-llm-admin-tools/SKILL.md"
 _ALL_TOOLS = {tool.name for tool in (*TOOL_CLASSES, *TOOL_CLASSES_FOR_CHANGES)}
 
 
