@@ -1,4 +1,7 @@
 pytest-homeassistant-custom-component==0.13.375
+# Home Assistant 2026.10 pins this one, but pip does not see that. Follow its
+# package_constraints.txt when the version above changes.
+habluetooth==7.1.2
 pytest-cov==7.1.0
 mypy==2.4.1
 ruff==0.17.3
