@@ -11,7 +11,10 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    mock_component,
+)
 
 from custom_components.llm_admin_tools.actions.services import _note_late_failure
 from custom_components.llm_admin_tools.const import (
@@ -323,6 +326,7 @@ async def test_a_logger_filter_goes_by_what_a_client_sees(
             f"2026-11-02 10:00:00.100 INFO (MainThread) [test.{SECRET_VALUE}] plain\n"
         )
 
+    mock_component(hass, "hassio")
     hass.data["hassio"] = MagicMock(send_command=log_text)
     await apply_options(hass, init_integration)
     assert await count("get_full_log", f"test.{SECRET_VALUE[:4]}", reason=_REASON) == 0

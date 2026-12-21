@@ -3,18 +3,26 @@
 import json
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    mock_component,
+)
+from pytest_homeassistant_custom_component.test_util.aiohttp import (
+    AiohttpClientMocker,
+)
 
 from custom_components.llm_admin_tools.policy import limits
 from custom_components.llm_admin_tools.queries import full_log
+from homeassistant.components.hassio import handler
 from homeassistant.const import KEY_DATA_LOGGING
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.setup import async_setup_component
 
-from .conftest import SECRET_VALUE, CallTool, apply_options
+from .conftest import SECRET_VALUE, SETUP_SUCCEEDED, CallTool, apply_options
 
 _REASON = "The system log does not explain this."
 _LOG = f"""\
@@ -42,6 +50,7 @@ def log_file(
 def _supervisor(hass: HomeAssistant, **command: Any) -> AsyncMock:
     """Provide the client of the hassio integration."""
     send_command = AsyncMock(**command)
+    mock_component(hass, "hassio")
     hass.data["hassio"] = MagicMock(send_command=send_command)
     return send_command
 
@@ -148,6 +157,60 @@ async def test_supervisor_log(hass: HomeAssistant, call_tool: CallTool) -> None:
     }
 
 
+async def test_supervisor_log_with_the_real_client(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    call_tool: CallTool,
+    aioclient_mock: AiohttpClientMocker,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The log is found the way the hassio integration of this version is set up."""
+    monkeypatch.setenv("SUPERVISOR", "supervisor")
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "a-token")
+    aioclient_mock.get(
+        "http://supervisor/core/logs",
+        text="2026-11-02 10:00:00.100 ERROR (MainThread) [core.part] broke\n",
+    )
+    with patch(
+        "homeassistant.components.hassio.async_setup_entry",
+        return_value=SETUP_SUCCEEDED,
+    ):
+        assert await async_setup_component(hass, "hassio", {})
+        await hass.async_block_till_done()
+
+    report = (await call_tool("get_capabilities")).data
+    assert report["data_sources"]["full_log"] is True
+    assert {"get_full_log", "summarize_log"}.isdisjoint(report["tools"]["unavailable"])
+
+    assert [item["message"] for item in (await _read(call_tool))["items"]] == ["broke"]
+    method, url, _, headers = aioclient_mock.mock_calls[-1]
+    assert (method.lower(), url.path) == ("get", "/core/logs")
+    assert url.query == {"lines": str(limits.MAX_FULL_LOG_LINES)}
+    assert headers["Authorization"] == "Bearer a-token"
+
+
+@pytest.mark.usefixtures("init_integration")
+@pytest.mark.parametrize("made_on_request", [True, False])
+async def test_where_the_supervisor_client_is(
+    hass: HomeAssistant,
+    call_tool: CallTool,
+    monkeypatch: pytest.MonkeyPatch,
+    made_on_request: bool,
+) -> None:
+    """From 2026.12 it is made on request, before that it is stored at setup."""
+    send_command = _supervisor(hass, return_value="")
+    name = "get_supervisor_passthrough_client"
+    if made_on_request:
+        client = hass.data.pop("hassio")
+        monkeypatch.setattr(handler, name, lambda _: client, raising=False)
+    else:
+        monkeypatch.delattr(handler, name, raising=False)
+    report = (await call_tool("get_capabilities")).data
+    assert report["data_sources"]["full_log"] is True
+    await _read(call_tool)
+    send_command.assert_awaited_once()
+
+
 @pytest.mark.usefixtures("init_integration")
 async def test_supervisor_log_ignores_what_came_before_a_record(
     hass: HomeAssistant, call_tool: CallTool
@@ -193,6 +256,8 @@ async def test_empty_log(hass: HomeAssistant, call_tool: CallTool) -> None:
 @pytest.mark.usefixtures("init_integration")
 async def test_no_log_at_all(call_tool: CallTool) -> None:
     """Without a log file or a Supervisor, the tool says so."""
+    report = (await call_tool("get_capabilities")).data
+    assert report["data_sources"]["full_log"] is False
     with pytest.raises(HomeAssistantError) as err:
         await _read(call_tool)
     assert err.value.translation_key == "full_log_unavailable"

@@ -10,6 +10,7 @@ from typing import Any
 
 from homeassistant.const import KEY_DATA_LOGGING
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.hassio import is_hassio
 from homeassistant.util import dt as dt_util
 
 from ..errors import read_failed
@@ -21,8 +22,8 @@ from ..policy.limits import (
 )
 from .logs import LOG_LEVELS
 
-# The key the hassio integration stores its client under. With a Supervisor there is
-# no log file, and this is how Home Assistant itself gets at the log.
+# The key the hassio integration stores its client under when it is set up, up to
+# 2026.11.
 _DATA_SUPERVISOR = "hassio"
 _SUPERVISOR_LOG_COMMAND = "/core/logs"
 
@@ -48,7 +49,21 @@ class FullLogQuery:
 @callback
 def full_log_available(hass: HomeAssistant) -> bool:
     """Return if there is a log file, or a Supervisor that keeps the log instead."""
-    return KEY_DATA_LOGGING in hass.data or _DATA_SUPERVISOR in hass.data
+    return KEY_DATA_LOGGING in hass.data or is_hassio(hass)
+
+
+@callback
+def _supervisor_client(hass: HomeAssistant) -> Any:
+    """Return the client of the hassio integration, which must be loaded.
+
+    With a Supervisor there is no log file, and this is how Home Assistant itself gets
+    at the log. From 2026.12 the client is only made when something first asks for it,
+    so its absence from hass.data does not mean that there is no Supervisor.
+    """
+    from homeassistant.components.hassio import handler  # noqa: PLC0415
+
+    get_client = getattr(handler, "get_supervisor_passthrough_client", None)
+    return hass.data[_DATA_SUPERVISOR] if get_client is None else get_client(hass)
 
 
 def _last_lines(text: str, cut_already: bool) -> tuple[list[str], bool]:
@@ -79,10 +94,10 @@ async def _async_read_lines(hass: HomeAssistant) -> tuple[list[str], bool]:
     """Return the last lines of the log, and if any before those were left out."""
     if (path := hass.data.get(KEY_DATA_LOGGING)) is not None:
         return await hass.async_add_executor_job(_read_log_file, path)
-    if (supervisor := hass.data.get(_DATA_SUPERVISOR)) is None:
+    if not is_hassio(hass):
         raise read_failed("full_log_unavailable")
     try:
-        text: str = await supervisor.send_command(
+        text: str = await _supervisor_client(hass).send_command(
             _SUPERVISOR_LOG_COMMAND,
             method="get",
             return_text=True,
