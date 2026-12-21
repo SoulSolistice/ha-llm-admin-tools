@@ -30,7 +30,6 @@ from custom_components.llm_admin_tools.serialization import to_json_safe
 from custom_components.llm_admin_tools.tools.params import parse_time
 from custom_components.llm_admin_tools.tools.write_base import change_summary
 from homeassistant.core import HomeAssistant, ServiceCall, State
-from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
     area_registry as ar,
@@ -358,26 +357,6 @@ def test_blank_and_short_entries_withhold_nothing() -> None:
     assert settings.extra_redacted_text == {"ok"}
     assert Redactor((), settings).scrub_text("x y") == "x y"
     assert Redactor((), settings).scrub_text("is ok") == f"is {REDACTED}"
-
-
-async def test_settings_refuse_text_that_would_remove_everything(
-    hass: HomeAssistant, init_integration: MockConfigEntry
-) -> None:
-    """Blank lines are dropped, and what is too short is pointed out."""
-    flow = await hass.config_entries.options.async_init(init_integration.entry_id)
-    step = await hass.config_entries.options.async_configure(
-        flow["flow_id"], {"next_step_id": "redaction"}
-    )
-    result = await hass.config_entries.options.async_configure(
-        step["flow_id"], {CONF_EXTRA_REDACTED_TEXT: ["x"]}
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_EXTRA_REDACTED_TEXT: "withheld_text_too_short"}
-    result = await hass.config_entries.options.async_configure(
-        step["flow_id"], {CONF_EXTRA_REDACTED_TEXT: ["", " ", "ok"]}
-    )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert init_integration.options[CONF_EXTRA_REDACTED_TEXT] == ["ok"]
 
 
 async def test_tools_kept_from_before_stop_working(

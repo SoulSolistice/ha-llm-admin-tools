@@ -9,7 +9,7 @@ from .models import LlmAdminToolsConfigEntry
 from .tools import build_tools
 
 # Text from clients, naming what is in the home. People post diagnostics in public, so
-# this stays in the settings of the integration, under recent activity.
+# this stays in the audit log of the settings page.
 _TO_REDACT = {"reason", "summary"}
 
 

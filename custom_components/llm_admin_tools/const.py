@@ -13,6 +13,9 @@ PANEL_SETTINGS = ("home", "security", "maintenance", "climate", "light")
 YAML_FILES_SUBJECT = "yaml_files"
 
 LLM_API_NAME = "LLM Admin Tools"
+MCP_SERVER_DOMAIN = "mcp_server"
+
+CONF_SHOW_IN_SIDEBAR = "show_in_sidebar"
 
 CONF_ENABLED_TOOLS = "enabled_tools"
 

@@ -1,6 +1,7 @@
 """Record of the tool calls served by the integration."""
 
 from collections import deque
+from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from typing import Any
 
@@ -12,10 +13,12 @@ from .const import DOMAIN, LOGGER
 from .policy.limits import MAX_CALLS_PER_MINUTE, RATE_WINDOW_SECONDS
 from .policy.rate import RateLimit
 
-_MAX_RECORDS = 100
+_MAX_RECORDS = 500
 _STORAGE_KEY = f"{DOMAIN}.audit_log"
 _STORAGE_VERSION = 1
 _SAVE_DELAY_SECONDS = 30
+# The call being served, so that the journal can say which call made a change.
+CALL_ID: ContextVar[str | None] = ContextVar(f"{DOMAIN}_call_id", default=None)
 
 
 @dataclass(slots=True, frozen=True)
@@ -30,6 +33,8 @@ class AuditRecord:
     user_id: str | None
     success: bool
     reason: str | None = None
+    # Links the call to the changes it made; calls recorded before had none.
+    call_id: str | None = None
 
 
 class AuditLog:
@@ -71,7 +76,14 @@ class AuditLog:
     ) -> None:
         """Record one finished tool call."""
         self._records.append(
-            AuditRecord(dt_util.utcnow().isoformat(), tool, user_id, success, reason)
+            AuditRecord(
+                dt_util.utcnow().isoformat(),
+                tool,
+                user_id,
+                success,
+                reason,
+                CALL_ID.get(),
+            )
         )
         self._store.async_delay_save(self._data, _SAVE_DELAY_SECONDS)
         LOGGER.info(
@@ -81,6 +93,10 @@ class AuditLog:
             "success" if success else "failed",
             f", reason: {reason}" if reason else "",
         )
+
+    def records(self) -> list[dict[str, Any]]:
+        """Return the recent calls as recorded, oldest first, for the owner."""
+        return [asdict(record) for record in self._records]
 
     def as_diagnostics(self) -> list[dict[str, str | bool]]:
         """Return the recent calls without identifying the user."""

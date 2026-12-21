@@ -10,8 +10,10 @@ import probatio
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
+from homeassistant.util import ulid as ulid_util
 from homeassistant.util.json import JsonObjectType
 
+from ..audit import CALL_ID
 from ..const import DOMAIN, LOGGER
 from ..errors import read_failed
 from ..models import RuntimeData
@@ -120,6 +122,8 @@ class GuardedTool(llm.Tool):
         """Check access and arguments, answer, and return the redacted result."""
         success = False
         reason: str | None = None
+        # The changes the call makes are recorded with it.
+        call = CALL_ID.set(ulid_util.ulid_now())
         # Whatever a result or an error then quotes, these are not among it.
         redactor = self._runtime.redactor
         live = redactor.hold()
@@ -156,6 +160,7 @@ class GuardedTool(llm.Tool):
             live.release()
             user_id = llm_context.context.user_id if llm_context.context else None
             self._runtime.audit.record(self.name, user_id, success, reason)
+            CALL_ID.reset(call)
 
 
 class BaseTool(GuardedTool):

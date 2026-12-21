@@ -7,6 +7,7 @@ from typing import Any
 from homeassistant.helpers import llm
 
 from .action_history import GetActionHistoryTool
+from .connection import RenewConnectionTool
 from .definitions import GetDefinitionTool, ListDefinitionsTool
 from .entities import GetEntityTool, ListEntitiesTool
 from .extended_history import GetExtendedHistoryTool
@@ -112,6 +113,11 @@ _TASKS = (
         (ReadYamlFileTool, WriteYamlFileTool),
         "Read the file first. Change part of it with edit, or write it back whole "
         "with update. Use dry_run first.",
+    ),
+    _Task(
+        "Load the current tools after the owner changed the settings",
+        (RenewConnectionTool,),
+        "Only when tools_fingerprint differs from when your client loaded the tools.",
     ),
 )
 _SPOOK_TASK = _Task(

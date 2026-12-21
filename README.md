@@ -32,7 +32,7 @@ change. It starts out read-only.
 | Changes | What its intents do | Any action, on any target | Nothing until you allow it, per subject and service, with things you can protect |
 | Templates | No | Rendered on request, reading anything | Refused [unless you allow them](#templates) |
 | Before a change | | | `dry_run`, and what a removal would [take along](#capability-tools) |
-| After a change | Logbook | Logbook and Action history | Those, and [a record](#recent-activity) with the client's reason, kept for you |
+| After a change | Logbook | Logbook and Action history | Those, and [a record](#audit-log) with the client's reason, kept for you |
 
 The first column was checked against the source code of 2026.10.4, the second against that of
 2026.11.0. From 2026.11, Assist stays as in the first column, and the second describes
@@ -87,10 +87,32 @@ Then, either way:
    they connect.
 
 By default, everything is readable except what is always withheld, and nothing can be
-changed. To adjust this, go to **Settings > Devices & services > LLM Admin Tools** and
-select the cog icon. Changes apply as soon as you save. A client may keep listing a tool you
-turned off until it reconnects, but it can no longer call it. No tool can change these
-settings.
+changed. You change that on the [settings page](#the-settings-page).
+
+### The settings page
+
+**LLM Admin Tools** in the sidebar opens a page for administrators with three parts:
+
+- **Overview**: what clients can do at a glance, the settings that let them do more than
+  at first, the latest changes, and a button to renew client connections.
+- **Settings**: tools, other tools, visibility, redaction and changes, each with a short
+  explanation. A change is saved by itself and applies at once. Something that cannot be
+  saved, such as a service that can never be allowed, is pointed out and put back.
+- **Audit log**: every tool call of clients, see [audit log](#audit-log).
+
+The page works even when the integration failed to load, so a setting that keeps it from
+loading can be changed there. No tool can change these settings.
+
+**Configure** on the integration's card, under **Settings > Devices & services > LLM Admin
+Tools**, offers three things: a link to the page, whether the page shows in the sidebar,
+and renewing client connections.
+
+A client keeps the list of tools it loaded when it connected. It can no longer call a tool
+you turned off, but it may keep listing it, and it does not see a tool you turned on.
+**Renew client connections** reloads the MCP Server integration, which ends the sessions of
+clients on SSE: they connect again and load the current tools. A client on Streamable HTTP,
+such as Claude Code, keeps no session there, so reconnect it in the client. A client can
+ask for a renewal itself with `renew_connection`, at most every 30 seconds.
 
 ### Point your client at the report
 
@@ -215,7 +237,7 @@ could lead someone to take apart an automation that works.
 ### Reads beyond the usual limits
 
 Results are kept short. `get_extended_history` and `get_full_log` read far more, so a client
-must give a `reason`, which is kept for you under [recent activity](#recent-activity), and
+must give a `reason`, which is kept for you in the [audit log](#audit-log), and
 only one such read runs at a time. To block these reads entirely, turn the tool off under
 **Tools**, where you choose which read tools are offered. If you have turned any off, a tool
 added in a later version stays off until you turn it on.
@@ -395,7 +417,7 @@ What a client writes in a file is held to the same choices as everything else:
 > [!WARNING]
 > A file is written as a whole. A client that misreads it can drop what you wrote, as long
 > as what it drops is something it may change. Keep your configuration in version control
-> or a backup, and use **Recent activity** to see what was written.
+> or a backup, and use the **Audit log** to see what was written.
 
 ### What every change goes through
 
@@ -454,13 +476,14 @@ only, because its message could quote anything. Tools are built from the setting
 client that keeps using them after the settings change is told to fetch them again, and the
 old tools do nothing else.
 
-### Recent activity
+### Audit log
 
-This page in the settings shows what clients changed and why, and what they read beyond the
-usual limits, newest first. It survives restarts and is kept until you remove the
-integration: 200 changes and 100 calls. It is not included in diagnostics, because it holds
-text written by clients and names things in your home, and diagnostics are often shared. At
-log level `info`, each call is also logged.
+This part of the [settings page](#the-settings-page) lists every tool call of clients,
+newest first: what it changed, the reason given, whether it worked, and the user it ran as.
+Filter it by changes, reads or failures, or search it. It survives restarts and is kept
+until you remove the integration: the last 500 calls and 200 changes. It is not included in
+diagnostics, because it holds text written by clients and names things in your home, and
+diagnostics are often shared. At log level `info`, each call is also logged.
 
 ## 5. New tools and capabilities
 
@@ -611,7 +634,7 @@ anything here; it would simply use another door:
 | The [debug console](https://www.home-assistant.io/integrations/debug_console) (from 2026.11) | Any Python code inside Home Assistant, with access to everything, if `debug_console:` is in `configuration.yaml`. It is for administrators. |
 | Other tools of your client | Other MCP servers, a shell, or access to files. These may also reach the token. |
 
-What happens through these routes does not show up in [recent activity](#recent-activity)
+What happens through these routes does not show up in the [audit log](#audit-log)
 either. From 2026.11, Home Assistant's own **Action history**, under **Settings > Tools**,
 lists every action called through any of them, with the user and the context, and
 `get_action_history` lets a client read it. Reading leaves no trace there. To narrow them:
@@ -807,6 +830,7 @@ classes, and to the data that helpers, scenes and dashboards store. See
 | `get_system_log` | Recent warnings and errors |
 | `summarize_log` | The whole log grouped by what it says, with how often and when |
 | `get_full_log` | The whole log with INFO and DEBUG records, on request with a reason |
+| `renew_connection` | Ends the sessions of clients of the MCP server on SSE, so they load the current tools; changes nothing in Home Assistant, at most every 30 seconds. See [the settings page](#the-settings-page). |
 
 </details>
 
@@ -859,6 +883,7 @@ automations, helpers and so on.
 | Setup fails, saying a secrets file could not be read | Fix `secrets.yaml` or `esphome/secrets.yaml`. No tool is served until they can be read, so secrets cannot leak. |
 | The client shows no tools from this integration | The user behind the token is not an administrator. At `/api/mcp`, also check that the API is selected in the MCP server's options, under **AI tools** from 2026.11. |
 | The client shows the old tools or none after an update | Reconnect the client; many cache the tool list. |
+| The client lists a tool you turned off, or misses one you turned on | It loaded its tools before the change. Use **Renew client connections** on the settings page, or reconnect a client on Streamable HTTP in the client. |
 | Every call answers that the tools are out of date | The settings changed after the client loaded the tools. Reconnect the client. An assistant of Home Assistant keeps the tools for a whole conversation from 2026.11, so start a new one. |
 | `get_capabilities` lists a tool that changes things, but the client does not have it | At `/api/mcp`, the read-only option of the MCP server, new in 2026.11, leaves out every such tool. It does not apply at `/api/mcp/llm_admin_tools`. |
 | `get_entity_history` says the recorder is not running | Enable the Recorder integration. |
@@ -883,7 +908,7 @@ logger:
 Diagnostics, on the integration's page, list the tools, the time and outcome of recent calls
 and changes, how many values each secrets file provided, and how many things the settings
 hide or protect, without naming them. They leave out reasons and what was changed; you find
-those under [recent activity](#recent-activity).
+those in the [audit log](#audit-log).
 
 ### Development
 
@@ -897,7 +922,9 @@ The code is split by purpose, and each layer only uses the layers below it:
 | `actions/` | Changing Home Assistant, unaware of tools and of what is allowed |
 | `policy/` | Who may call, what is hidden, withheld or protected, how much is returned |
 | `core_commands.py` | Running Home Assistant's own commands, from a fixed list |
-| `options_flow.py` | The settings menu |
+| `settings_steps.py` | The settings: their fields, what they offer and how input is checked |
+| `panel/` | The settings page: its commands, and its script without a build step |
+| `options_flow.py` | The menu behind Configure: the page, the sidebar, renewing connections |
 | `tools/passthrough.py` | Tools of other LLM APIs, gathered for each request and passed on |
 | `audit.py`, `journal.py`, `serialization.py`, `shortening.py`, `errors.py` | Single-purpose helpers |
 

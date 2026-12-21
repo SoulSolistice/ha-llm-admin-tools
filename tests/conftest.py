@@ -9,6 +9,10 @@ from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     mock_component,
 )
+from pytest_homeassistant_custom_component.typing import (
+    MockHAClientWebSocket,
+    WebSocketGenerator,
+)
 
 from custom_components.llm_admin_tools.const import DOMAIN
 from custom_components.llm_admin_tools.policy.secret_values import SecretFile
@@ -73,7 +77,10 @@ async def init_integration(
     """Set up the integration."""
     entry = MockConfigEntry(domain=DOMAIN, title="LLM Admin Tools")
     entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
+    assert await hass.config_entries.async_setup(entry.entry_id), (
+        entry.state,
+        entry.reason,
+    )
     await hass.async_block_till_done()
     return entry
 
@@ -126,3 +133,85 @@ def call_tool(
         )
 
     return _call
+
+
+@pytest.fixture
+async def settings_page(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    hass_ws_client: WebSocketGenerator,
+) -> MockHAClientWebSocket:
+    """Return the connection of an administrator, as the settings page has."""
+    return await hass_ws_client(hass)
+
+
+async def send_command(client: MockHAClientWebSocket, **message: Any) -> dict[str, Any]:
+    """Send one command of the settings page and return the answer."""
+    await client.send_json_auto_id(message)
+    response: dict[str, Any] = await client.receive_json()
+    return response
+
+
+async def read_settings(client: MockHAClientWebSocket) -> dict[str, Any]:
+    """Return the settings as the settings page gets them."""
+    response = await send_command(client, type=f"{DOMAIN}/settings")
+    assert response["success"], response
+    result: dict[str, Any] = response["result"]
+    return result
+
+
+async def save_settings(
+    hass: HomeAssistant, client: MockHAClientWebSocket, step: str, values: Any
+) -> dict[str, Any]:
+    """Save one step as the settings page does, and wait for the reload."""
+    response = await send_command(
+        client, type=f"{DOMAIN}/settings/save", step=step, values=values
+    )
+    assert response["success"], response
+    await hass.async_block_till_done()
+    result: dict[str, Any] = response["result"]
+    return result
+
+
+def settings_field(settings: dict[str, Any], step_id: str, name: str) -> dict[str, Any]:
+    """Return one field of the settings, as the settings page gets it."""
+    step = next(step for step in settings["steps"] if step["id"] == step_id)
+    field: dict[str, Any] = next(
+        field for field in step["fields"] if field["name"] == name
+    )
+    return field
+
+
+def select_options(settings: dict[str, Any], step_id: str, name: str) -> list[Any]:
+    """Return the choices a select field of the settings offers."""
+    options: list[Any] = settings_field(settings, step_id, name)["selector"]["select"][
+        "options"
+    ]
+    return options
+
+
+@pytest.fixture
+async def mcp_server_entry(hass: HomeAssistant) -> MockConfigEntry:
+    """Set up Home Assistant's MCP server, serving every LLM API to admins.
+
+    It adds views, so it must come before a client of the web server in a test.
+    """
+    assert await async_setup_component(hass, "homeassistant", {})
+    assert await async_setup_component(hass, "llm", {})
+    entry = MockConfigEntry(
+        domain="mcp_server",
+        data={
+            "all_llm_apis": True,
+            "llm_hass_api": [],
+            "require_admin": True,
+            "read_only": False,
+        },
+        minor_version=99,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id), (
+        entry.state,
+        entry.reason,
+    )
+    await hass.async_block_till_done()
+    return entry

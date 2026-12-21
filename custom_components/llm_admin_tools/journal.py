@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .audit import CALL_ID
 from .const import DOMAIN, LOGGER
 from .policy.limits import (
     MAX_JOURNAL_RECORDS,
@@ -67,8 +68,10 @@ class WriteJournal:
     ) -> None:
         """Record one change that was attempted.
 
-        The context ID is what logbook and Action history know the change by.
+        The context ID is what logbook and Action history know the change by, and the
+        call ID the call that made it, in the audit log.
         """
+        call_id = CALL_ID.get()
         self._records.append(
             {
                 "timestamp": dt_util.utcnow().isoformat(),
@@ -78,6 +81,7 @@ class WriteJournal:
                 "success": success,
                 "reason": reason,
                 **({"context_id": context_id} if context_id else {}),
+                **({"call_id": call_id} if call_id else {}),
             }
         )
         self._store.async_delay_save(self._data, _SAVE_DELAY_SECONDS)
@@ -95,6 +99,10 @@ class WriteJournal:
         return frozenset(
             record["context_id"] for record in self._records if "context_id" in record
         )
+
+    def records(self) -> list[dict[str, Any]]:
+        """Return the recent changes as recorded, oldest first, for the owner."""
+        return [dict(record) for record in self._records]
 
     def recent(self) -> list[dict[str, Any]]:
         """Return the recent changes without identifying the user."""

@@ -2,6 +2,7 @@
 
 from .action_history import GetActionHistoryTool
 from .base import BaseTool
+from .connection import RenewConnectionTool
 from .dashboards import GetDashboardTool, ListDashboardsTool
 from .definitions import GetDefinitionTool, ListDefinitionsTool
 from .entities import GetEntityTool, ListEntitiesTool
@@ -58,6 +59,8 @@ READ_TOOL_CLASSES: tuple[type[BaseTool], ...] = (
     GetSystemLogTool,
     SummarizeLogTool,
     GetFullLogTool,
+    # It ends sessions of MCP clients, and changes nothing in Home Assistant.
+    RenewConnectionTool,
 )
 
 # Apart from the tools above, as those are all on until the owner chooses otherwise.

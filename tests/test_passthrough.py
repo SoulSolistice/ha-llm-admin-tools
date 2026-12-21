@@ -9,7 +9,10 @@ from typing import Any, override
 import probatio
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
-from pytest_homeassistant_custom_component.typing import ClientSessionGenerator
+from pytest_homeassistant_custom_component.typing import (
+    ClientSessionGenerator,
+    MockHAClientWebSocket,
+)
 
 from custom_components.llm_admin_tools.const import (
     CONF_PASSTHROUGH_APIS,
@@ -33,12 +36,19 @@ from custom_components.llm_admin_tools.tools.passthrough import (
 )
 from homeassistant.auth.models import User
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResult, FlowResultType
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 
-from .conftest import SECRET_VALUE, CallTool, apply_options, make_llm_context
+from .conftest import (
+    SECRET_VALUE,
+    CallTool,
+    apply_options,
+    make_llm_context,
+    read_settings,
+    save_settings,
+    select_options,
+)
 
 _OWN = {tool_class.name for tool_class in TOOL_CLASSES}
 
@@ -629,45 +639,35 @@ async def test_all_tools_one_integration_gives_an_api(
     assert set(_passed(await _instance(hass, admin_context))) == expected
 
 
-async def _open_other_tools(hass: HomeAssistant, entry: MockConfigEntry) -> FlowResult:
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"next_step_id": "other_tools"}
-    )
-    assert result["type"] is FlowResultType.FORM
-    return result
+async def _offered(client: MockHAClientWebSocket, key: str) -> list[dict[str, str]]:
+    """Return what the settings page offers for a field of Other tools."""
+    return list(select_options(await read_settings(client), "other_tools", key))
 
 
-def _options(result: FlowResult, key: str) -> list[dict[str, str]]:
-    for marker, selector in result["data_schema"].schema.items():
-        if marker == key:
-            return list(selector.config["options"])
-    raise AssertionError(f"{key} is not in the form")
-
-
-async def test_form_offers_the_other_apis_and_their_tools(
-    hass: HomeAssistant, init_integration: MockConfigEntry, fake_api: FakeAPI
+@pytest.mark.usefixtures("init_integration")
+async def test_page_offers_the_other_apis_and_their_tools(
+    hass: HomeAssistant, settings_page: MockHAClientWebSocket, fake_api: FakeAPI
 ) -> None:
     """Neither this integration nor one that fails is among them."""
     broken = FakeAPI(hass=hass, id="broken", name="Broken", fails=True)
     with _registered(hass, broken):
-        result = await _open_other_tools(hass, init_integration)
-    assert _options(result, CONF_PASSTHROUGH_APIS) == [
+        settings = await read_settings(settings_page)
+    assert select_options(settings, "other_tools", CONF_PASSTHROUGH_APIS) == [
         {"value": "fake", "label": "Fake API (fake)"}
     ]
-    assert _options(result, CONF_PASSTHROUGH_TOOLS) == [
+    assert select_options(settings, "other_tools", CONF_PASSTHROUGH_TOOLS) == [
         {"value": "fake/peek", "label": "Fake API: peek"},
         {"value": "fake/poke", "label": "Fake API: poke (can change things)"},
         {"value": "fake/get_entity", "label": "Fake API: get_entity"},
     ]
 
 
-async def test_form_offers_each_integration_of_a_shared_api(
-    hass: HomeAssistant, init_integration: MockConfigEntry, shared_api: FakeAPI
+@pytest.mark.usefixtures("init_integration", "shared_api")
+async def test_page_offers_each_integration_of_a_shared_api(
+    settings_page: MockHAClientWebSocket,
 ) -> None:
     """Only an API with the tools of several integrations offers them one by one."""
-    result = await _open_other_tools(hass, init_integration)
-    assert _options(result, CONF_PASSTHROUGH_APIS) == [
+    assert await _offered(settings_page, CONF_PASSTHROUGH_APIS) == [
         {"value": "shared", "label": "Shared (shared)"},
         {"value": "shared/history", "label": "Shared, only History (shared/history)"},
         {"value": "shared/other", "label": "Shared, only other (shared/other)"},
@@ -675,10 +675,10 @@ async def test_form_offers_each_integration_of_a_shared_api(
     ]
 
 
-async def test_form_refuses_what_would_pass_on_nothing(
+@pytest.mark.usefixtures("init_integration", "shared_api")
+async def test_page_refuses_what_would_pass_on_nothing(
     hass: HomeAssistant,
-    init_integration: MockConfigEntry,
-    shared_api: FakeAPI,
+    settings_page: MockHAClientWebSocket,
     admin_context: llm.LLMContext,
 ) -> None:
     """As a server whose tools all declare nothing, while only tools that read may be.
@@ -687,28 +687,22 @@ async def test_form_refuses_what_would_pass_on_nothing(
     """
     remote = FakeAPI(hass=hass, id="remote", name="Remote", tools=[FakeTool("w")])
     empty = FakeAPI(hass=hass, id="empty", name="Empty")
-    user_input = {
+    values = {
         CONF_PASSTHROUGH_APIS: ["remote", "empty", "shared/other", "shared/spook"],
         CONF_PASSTHROUGH_TOOLS: [],
         CONF_PASSTHROUGH_READ_ONLY: True,
         CONF_PASSTHROUGH_PROMPTS: False,
     }
     with _registered(hass, remote), _registered(hass, empty):
-        result = await _open_other_tools(hass, init_integration)
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"], user_input
-        )
+        result = await save_settings(hass, settings_page, "other_tools", values)
         assert result["errors"] == {CONF_PASSTHROUGH_APIS: "passthrough_passes_nothing"}
-        assert result["description_placeholders"] == {
+        assert result["placeholders"] == {
             "passes_nothing": "Shared, only other, Remote"
         }
 
-        user_input[CONF_PASSTHROUGH_READ_ONLY] = False
-        result = await hass.config_entries.options.async_configure(
-            result["flow_id"], user_input
-        )
-        await hass.async_block_till_done()
-        assert result["type"] is FlowResultType.CREATE_ENTRY
+        values[CONF_PASSTHROUGH_READ_ONLY] = False
+        result = await save_settings(hass, settings_page, "other_tools", values)
+        assert result["errors"] == {}
         assert set(_passed(await _instance(hass, admin_context))) == {
             "w",
             "other__write",
@@ -717,37 +711,34 @@ async def test_form_refuses_what_would_pass_on_nothing(
         }
 
 
-async def test_form_saves_and_applies(
+@pytest.mark.usefixtures("fake_api")
+async def test_page_saves_and_applies(
     hass: HomeAssistant,
     init_integration: MockConfigEntry,
-    fake_api: FakeAPI,
+    settings_page: MockHAClientWebSocket,
     admin_context: llm.LLMContext,
 ) -> None:
     """A tool that changes things needs Only tools that read off."""
-    user_input = {
+    values = {
         CONF_PASSTHROUGH_APIS: [],
         CONF_PASSTHROUGH_TOOLS: ["fake/poke"],
         CONF_PASSTHROUGH_READ_ONLY: True,
         CONF_PASSTHROUGH_PROMPTS: False,
     }
-    result = await _open_other_tools(hass, init_integration)
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], user_input
-    )
+    result = await save_settings(hass, settings_page, "other_tools", values)
     assert result["errors"] == {CONF_PASSTHROUGH_TOOLS: "passthrough_not_read_only"}
 
-    user_input[CONF_PASSTHROUGH_READ_ONLY] = False
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"], user_input
-    )
-    await hass.async_block_till_done()
-    assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert init_integration.options == user_input
+    values[CONF_PASSTHROUGH_READ_ONLY] = False
+    result = await save_settings(hass, settings_page, "other_tools", values)
+    assert result["errors"] == {}
+    assert init_integration.options == values
     assert set(_passed(await _instance(hass, admin_context))) == {"poke"}
 
 
-async def test_form_keeps_what_is_gone_for_now(
-    hass: HomeAssistant, init_integration: MockConfigEntry
+async def test_page_keeps_what_is_gone_for_now(
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    settings_page: MockHAClientWebSocket,
 ) -> None:
     """An API not loaded at the moment does not block saving, nor get lost."""
     await apply_options(
@@ -755,21 +746,20 @@ async def test_form_keeps_what_is_gone_for_now(
         init_integration,
         **{CONF_PASSTHROUGH_APIS: ["gone"], CONF_PASSTHROUGH_TOOLS: ["gone/x"]},
     )
-    result = await _open_other_tools(hass, init_integration)
-    assert {"value": "gone", "label": "gone"} in _options(result, CONF_PASSTHROUGH_APIS)
-    assert {"value": "gone/x", "label": "gone/x"} in _options(
-        result, CONF_PASSTHROUGH_TOOLS
+    settings = await read_settings(settings_page)
+    assert {"value": "gone", "label": "gone"} in select_options(
+        settings, "other_tools", CONF_PASSTHROUGH_APIS
     )
-    result = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        {
-            CONF_PASSTHROUGH_APIS: ["gone"],
-            CONF_PASSTHROUGH_TOOLS: ["gone/x"],
-            CONF_PASSTHROUGH_READ_ONLY: True,
-            CONF_PASSTHROUGH_PROMPTS: False,
-        },
+    assert {"value": "gone/x", "label": "gone/x"} in select_options(
+        settings, "other_tools", CONF_PASSTHROUGH_TOOLS
     )
-    assert result["type"] is FlowResultType.CREATE_ENTRY
+    result = await save_settings(
+        hass,
+        settings_page,
+        "other_tools",
+        {CONF_PASSTHROUGH_APIS: ["gone"], CONF_PASSTHROUGH_TOOLS: ["gone/x"]},
+    )
+    assert result["errors"] == {}
 
 
 async def test_assist_through_the_mcp_server(

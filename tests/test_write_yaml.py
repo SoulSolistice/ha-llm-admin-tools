@@ -9,6 +9,7 @@ from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
     async_mock_service,
 )
+from pytest_homeassistant_custom_component.typing import MockHAClientWebSocket
 
 from custom_components.llm_admin_tools.actions.yaml_files import (
     _list_files,
@@ -27,12 +28,18 @@ from custom_components.llm_admin_tools.policy.yaml_paths import (
     yaml_path_entry_possible,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import llm
 from homeassistant.setup import async_setup_component
 
-from .conftest import SECRET_VALUE, CallTool, apply_options
+from .conftest import (
+    SECRET_VALUE,
+    CallTool,
+    apply_options,
+    read_settings,
+    save_settings,
+    settings_field,
+)
 
 _REASON = "Asked for by the user in this test."
 _CONFIGURATION = """\
@@ -416,33 +423,28 @@ async def test_refused_while_restricted(
 
 
 async def test_settings_suggest_the_usual_files(
-    hass: HomeAssistant, init_integration: MockConfigEntry
+    hass: HomeAssistant,
+    init_integration: MockConfigEntry,
+    settings_page: MockHAClientWebSocket,
 ) -> None:
     """The owner starts from the usual files, and an impossible path is refused."""
-    flow = await hass.config_entries.options.async_init(init_integration.entry_id)
-    form = await hass.config_entries.options.async_configure(
-        flow["flow_id"], {"next_step_id": "writes"}
+    settings = await read_settings(settings_page)
+    assert settings_field(settings, "writes", CONF_WRITE_YAML_PATHS)["value"] == list(
+        DEFAULT_YAML_PATHS
     )
-    for key in form["data_schema"].schema:
-        if key == CONF_WRITE_YAML_PATHS:
-            assert key.description["suggested_value"] == list(DEFAULT_YAML_PATHS)
-            break
-    else:
-        pytest.fail("No field for YAML paths")
+    refused = await save_settings(
+        hass,
+        settings_page,
+        "writes",
+        {CONF_WRITE_YAML_PATHS: ["packages/", "secrets.yaml"]},
+    )
+    assert refused["errors"] == {CONF_WRITE_YAML_PATHS: "yaml_path_not_possible"}
 
-    result = await hass.config_entries.options.async_configure(
-        form["flow_id"], {CONF_WRITE_YAML_PATHS: ["packages/", "secrets.yaml"]}
+    done = await save_settings(
+        hass, settings_page, "writes", {CONF_WRITE_YAML_PATHS: ["packages/"]}
     )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_WRITE_YAML_PATHS: "yaml_path_not_possible"}
-
-    done = await hass.config_entries.options.async_configure(
-        form["flow_id"], {CONF_WRITE_YAML_PATHS: ["packages/"]}
-    )
-    assert done["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
-    settings = init_integration.runtime_data.writes.settings
-    assert settings.yaml_paths == {"packages/"}
+    assert done["errors"] == {}
+    assert init_integration.runtime_data.writes.settings.yaml_paths == {"packages/"}
 
 
 @pytest.mark.usefixtures("components")

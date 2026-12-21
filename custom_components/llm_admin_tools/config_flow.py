@@ -21,7 +21,7 @@ class LlmAdminToolsConfigFlow(ConfigFlow, domain=DOMAIN):
     @callback
     @override
     def async_get_options_flow(config_entry: ConfigEntry) -> LlmAdminToolsOptionsFlow:
-        """Create the settings menu."""
+        """Create the menu behind Configure."""
         return LlmAdminToolsOptionsFlow()
 
     @override
