@@ -26,6 +26,19 @@ jobs:
         with:
           category: integration
 
+  plugin:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # The oldest version the plugin's README promises, and a current one.
+        node: ["18", "24"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --test plugin/tests/*.test.mjs
+
   tests:
     runs-on: ubuntu-latest
     steps:

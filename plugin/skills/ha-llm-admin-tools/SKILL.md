@@ -32,7 +32,8 @@ restricted by these settings, so prefer the tools named here.
   candidates to check, not proof. Tell the user what `outside_home_assistant` names: those
   may hold old IDs that no tool here can check.
 - Compare `integration.tools_fingerprint` from `get_capabilities` with what it was when you
-  loaded your tools. If it changed, your list of tools is out of date: ask the user to
+  loaded your tools. If it changed, your list of tools is out of date: call
+  `renew_connection` if you have it. If the list is still out of date then, ask the user to
   reconnect.
 - Use `summarize_log` before `get_full_log`.
 - Page through results with `limit` and `offset` rather than asking for everything.

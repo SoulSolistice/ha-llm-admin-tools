@@ -1,0 +1,12 @@
+{
+  "name": "soulsolistice",
+  "description": "Claude Code plugin for LLM Admin Tools, an integration for Home Assistant.",
+  "owner": { "name": "SoulSolistice" },
+  "plugins": [
+    {
+      "name": "ha-llm-admin-tools",
+      "source": "./plugin",
+      "description": "Use LLM Admin Tools of Home Assistant in Claude Code: keeps the list of tools current, and lets you choose per tool whether Claude asks first."
+    }
+  ]
+}

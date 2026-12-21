@@ -1,0 +1,32 @@
+{
+  "description": "Asks, allows or denies each tool as you chose with /ha-llm-admin-tools:permissions.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__plugin_ha-llm-admin-tools_ha__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/check-tool.mjs"],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "UserPromptExpansion": [
+      {
+        "matcher": "^ha-llm-admin-tools:permissions$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/set-permission.mjs"],
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

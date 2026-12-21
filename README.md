@@ -120,12 +120,15 @@ ask for a renewal itself with `renew_connection`, at most every 30 seconds.
 it is not allowed to do. A client that reads it first does better work at lower cost. Its
 description says to call it first, but a client can ignore that, so point your client at it:
 
-**Install the skill.** [`skills/ha-llm-admin-tools`](skills/ha-llm-admin-tools/SKILL.md)
+**Install the skill.** [`plugin/skills/ha-llm-admin-tools`](plugin/skills/ha-llm-admin-tools/SKILL.md)
 covers the same advice in more detail, and your client reads it when you ask about Home
 Assistant. It is not installed with the integration, and it does not change what a client
 may do: the settings decide that either way.
 
-- In Claude Code, copy that folder to `~/.claude/skills/`.
+- In Claude Code, install the [plugin](plugin/README.md). It has the skill, connects Claude
+  Code to the integration, loads the tools again when your settings change, and lets you
+  choose for each tool whether Claude Code asks first:
+  `/plugin install ha-llm-admin-tools --marketplace SoulSolistice/ha-llm-admin-tools`
 - In the Claude apps, zip that folder and upload it under **Customize > Skills**.
 - Other clients that read `SKILL.md` files can use it as it is.
 
@@ -936,8 +939,9 @@ the change is made. Anything that truncates text belongs in `reduce_result`, whi
 after redaction; otherwise a cut could leave part of a secret that redaction no longer
 recognizes.
 
-On every push, `.github/workflows/validate.yaml` runs the checks below, plus hassfest and
-the HACS action. Run the checks yourself on Python 3.14:
+On every push, `.github/workflows/validate.yaml` runs the checks below, plus hassfest,
+the HACS action and the tests of the [plugin](plugin/README.md#development). Run the checks
+yourself on Python 3.14:
 
 ```bash
 pip install -r requirements_test.txt

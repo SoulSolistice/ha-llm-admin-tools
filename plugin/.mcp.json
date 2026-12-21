@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "ha": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/main.mjs"],
+      "env": {
+        "LLM_ADMIN_TOOLS_URL": "${user_config.url}",
+        "LLM_ADMIN_TOOLS_TOKEN": "${user_config.token}",
+        "LLM_ADMIN_TOOLS_CHECK_SECONDS": "${user_config.check_seconds}",
+        "LLM_ADMIN_TOOLS_DATA": "${CLAUDE_PLUGIN_DATA}"
+      }
+    }
+  }
+}

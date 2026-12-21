@@ -1,0 +1,35 @@
+{
+  "name": "ha-llm-admin-tools",
+  "displayName": "LLM Admin Tools for Home Assistant",
+  "version": "0.1.0",
+  "description": "Use LLM Admin Tools of Home Assistant in Claude Code: keeps the list of tools current, and lets you choose per tool whether Claude asks first.",
+  "author": { "name": "SoulSolistice" },
+  "homepage": "https://github.com/SoulSolistice/ha-llm-admin-tools/tree/main/plugin",
+  "repository": "https://github.com/SoulSolistice/ha-llm-admin-tools",
+  "license": "Apache-2.0",
+  "keywords": ["home-assistant", "mcp", "smart-home"],
+  "engines": { "claude-code": ">=2.1.323" },
+  "userConfig": {
+    "url": {
+      "type": "string",
+      "title": "Address of Home Assistant",
+      "description": "Such as http://homeassistant.local:8123 or https://home.example.com",
+      "required": true
+    },
+    "token": {
+      "type": "string",
+      "title": "Long-lived access token",
+      "description": "Of an administrator. Create one in Home Assistant, on your profile page under Security.",
+      "sensitive": true,
+      "required": true
+    },
+    "check_seconds": {
+      "type": "number",
+      "title": "Seconds between checks for changed tools",
+      "description": "0 only checks when a tool fails, after get_capabilities and when you ask for it.",
+      "default": 60,
+      "min": 0,
+      "max": 3600
+    }
+  }
+}
