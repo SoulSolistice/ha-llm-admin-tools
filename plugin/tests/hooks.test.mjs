@@ -2,24 +2,33 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { PREFIX } from "../hooks/choices.mjs";
+import { PREFIX, TOGGLES } from "../hooks/choices.mjs";
 
 const path = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 
-function setUp(t, { tools } = {}) {
+function setUp(t, { tools, options = {} } = {}) {
   const data = mkdtempSync(join(tmpdir(), "llm-admin-tools-"));
   t.after(() => rmSync(data, { recursive: true }));
   if (tools) writeFileSync(join(data, "tools.json"), JSON.stringify(tools));
   const run = (script, input) => {
     const { status, stdout, stderr } = spawnSync(process.execPath, [path(script)], {
       input: JSON.stringify(input),
-      env: { ...process.env, CLAUDE_PLUGIN_DATA: data },
+      env: {
+        ...process.env,
+        CLAUDE_PLUGIN_DATA: data,
+        ...Object.fromEntries(
+          Object.entries(options).map(([key, value]) => [
+            `CLAUDE_PLUGIN_OPTION_${key.toUpperCase()}`,
+            String(value),
+          ]),
+        ),
+      },
       encoding: "utf8",
     });
     assert.equal(status, 0, stderr);
@@ -105,9 +114,61 @@ test("it asks for every tool while the choices cannot be read", (t) => {
   assert.equal(check("list_entities"), undefined);
 });
 
+test("an option allows its own tools and no others", (t) => {
+  const all = Object.values(TOGGLES).flat();
+  assert.equal(new Set(all).size, all.length, "a tool belongs to one option");
+  for (const [toggle, tools] of Object.entries(TOGGLES)) {
+    const on = setUp(t, { options: { [toggle]: true } });
+    for (const name of [...all, "homeassistant__call_action", "list_entities"]) {
+      assert.equal(on.check(name), tools.includes(name) ? "allow" : undefined, name);
+    }
+    const off = setUp(t, { options: { [toggle]: false } });
+    assert.equal(off.check(tools[0]), undefined);
+  }
+});
+
+test("a choice goes before an option, also one with a pattern", (t) => {
+  const { type, check } = setUp(t, { options: { allow_updates: true, allow_edits: true } });
+  type("deny update_entity");
+  type("ask write_*");
+  assert.equal(check("update_entity"), "deny");
+  assert.equal(check("write_helper"), "ask");
+  assert.equal(check("update_device"), "allow");
+  assert.match(type(""), /allow_updates: update_entity, update_device/);
+  assert.match(type("reset"), /still applies/);
+  assert.equal(check("update_entity"), "allow");
+});
+
+test("options allow nothing while the choices cannot be read", (t) => {
+  const { file, check } = setUp(t, { options: { allow_updates: true } });
+  writeFileSync(file, "{");
+  assert.equal(check("update_entity"), "ask");
+});
+
+test("the options cover every tool that changes something", () => {
+  const folder = new URL("../../custom_components/llm_admin_tools/tools/", import.meta.url);
+  const read = (file) => readFileSync(new URL(file, folder), "utf8");
+  const names = readdirSync(folder)
+    .filter((file) => file.endsWith(".py"))
+    .flatMap((file) => [
+      ...read(file).matchAll(/^class \w+\((\w*Write\w*)\):[^]*?^    name = "(\w+)"/gm),
+    ])
+    .map(([, , name]) => name);
+  assert.deepEqual(names.sort(), Object.values(TOGGLES).flat().sort());
+});
+
 test("the names in the plugin's files agree", () => {
   const read = (name) => readFileSync(path(name), "utf8");
-  const { name } = JSON.parse(read(".claude-plugin/plugin.json"));
+  const { name, userConfig } = JSON.parse(read(".claude-plugin/plugin.json"));
+  for (const [toggle, tools] of Object.entries(TOGGLES)) {
+    assert.equal(userConfig[toggle].type, "boolean");
+    assert.equal(userConfig[toggle].default, false);
+    for (const tool of tools) assert.ok(userConfig[toggle].description.includes(tool), tool);
+  }
+  assert.equal(
+    Object.values(userConfig).filter(({ type }) => type === "boolean").length,
+    Object.keys(TOGGLES).length,
+  );
   const [server] = Object.keys(JSON.parse(read(".mcp.json")).mcpServers);
   assert.equal(PREFIX, `mcp__plugin_${name}_${server}__`);
   const { hooks } = JSON.parse(read("hooks/hooks.json"));

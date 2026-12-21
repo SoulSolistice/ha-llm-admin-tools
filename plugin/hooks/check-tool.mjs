@@ -17,14 +17,14 @@ try {
     decision === "deny"
       ? `The user denies ${name} in Claude Code, with ${COMMAND}. Do not look for ` +
         "another way to do the same."
-      : `You chose "${decision}" for ${name} with ${COMMAND}.`;
+      : `You chose "${decision}" for ${name}, with ${COMMAND} or in the settings of the plugin.`;
 } catch {
   // A choice to deny or ask may be in there, so nothing goes ahead unseen.
   decision = "ask";
   reason = `Your choices for these tools cannot be read. Reset them with ${COMMAND} reset.`;
 }
 
-// Without a choice, the permission rules and mode of Claude Code decide.
+// Without a choice or option for it, the permission rules and mode of Claude Code decide.
 if (decision) {
   console.log(
     JSON.stringify({

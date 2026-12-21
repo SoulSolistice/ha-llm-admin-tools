@@ -7,7 +7,7 @@ client administrator access to Home Assistant within limits you set. The plugin:
   restarts
 - **keeps the list of tools current**: when you change a setting in Home Assistant, Claude
   gets the new tools without a reconnect
-- **lets you choose for each tool** whether Claude Code asks first, allows or denies it
+- **lets you choose**, in its settings or for each tool, whether Claude Code asks first
 - **brings the skill** that tells Claude how to work with these tools
 
 > [!IMPORTANT]
@@ -59,6 +59,23 @@ list of tools and call none, so LLM Admin Tools does not record them as activity
 `renew_connection` replaces the tool of the same name in Home Assistant. That one ends the
 sessions of other clients, and could not do anything for Claude Code.
 
+## Changes without asking
+
+Claude Code asks before it changes something, unless its permission rules or mode say
+otherwise. In the settings of the plugin, you can turn that off for groups of tools. All are
+off at first:
+
+| Setting | Tools |
+| --- | --- |
+| Update entities and devices without asking | `update_entity`, `update_device`, `write_registry_item` |
+| Edit automations, dashboards and helpers without asking | `write_definition`, `write_dashboard`, `write_helper`, `write_computed_helper` |
+| Run actions without asking | `call_service` |
+| Make wide-reaching changes without asking | `recreate_entity_ids`, `replace_references`, `write_yaml_file`, `manage_config_entry` |
+
+Change them with `/plugin configure ha-llm-admin-tools@soulsolistice`, then run
+`/reload-plugins`. Off leaves a tool to Claude Code; it does not make it ask. Tools passed on
+from other integrations are in no group: choose for those as below.
+
 ## Choosing for each tool
 
 Type `/ha-llm-admin-tools:permissions` to see your choices and the current tools, or follow it
@@ -69,11 +86,11 @@ with one of these:
 | `ask recreate_entity_ids` | asks before each call, even in the modes that skip prompts |
 | `allow get_* list_*` | never asks; `*` stands for any text |
 | `deny write_yaml_file` | never calls it |
-| `default recreate_entity_ids` | decides by its own permission rules and mode again |
-| `reset` | forgets all of your choices |
+| `default recreate_entity_ids` | goes by the settings above again, then by its own permission rules and mode |
+| `reset` | forgets all of the choices you made with this command |
 
 A choice applies from the next call, in every session. The exact name goes before a pattern,
-and of several patterns the strictest applies. A deny or ask rule in the settings of Claude
+and of several patterns the strictest applies. Any of them goes before the settings above. A deny or ask rule in the settings of Claude
 Code still applies on top of `allow`. In a run with nobody to answer, such as `claude -p`,
 `ask` means no.
 
@@ -81,8 +98,8 @@ Only you can use this command. A hook answers it before it gets to the model.
 
 ## What this does not protect
 
-- **Your choices are a convenience, not a boundary.** They are kept in a file under
-  `~/.claude/plugins/data/`, which a model with a shell could change. For anything that must
+- **Your choices are a convenience, not a boundary.** They are kept in files under
+  `~/.claude/`, which a model with a shell could change. For anything that must
   not happen, turn the tool off in Home Assistant.
 - **The token can do all your user can.** Home Assistant does not limit tokens, see [this does
   not limit your token](../README.md#this-does-not-limit-your-token). Claude Code keeps it in

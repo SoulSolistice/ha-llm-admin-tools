@@ -6,6 +6,24 @@ import { join } from "node:path";
 export const PREFIX = "mcp__plugin_ha-llm-admin-tools_ha__";
 // The strictest first.
 export const DECISIONS = ["deny", "ask", "allow"];
+// The options of the plugin, and the tools each lets Claude Code call without asking. No
+// tool passed on from another integration can have one of these names.
+export const TOGGLES = {
+  allow_updates: ["update_entity", "update_device", "write_registry_item"],
+  allow_edits: [
+    "write_definition",
+    "write_dashboard",
+    "write_helper",
+    "write_computed_helper",
+  ],
+  allow_actions: ["call_service"],
+  allow_wide_changes: [
+    "recreate_entity_ids",
+    "replace_references",
+    "write_yaml_file",
+    "manage_config_entry",
+  ],
+};
 
 const file = (name) => join(process.env.CLAUDE_PLUGIN_DATA, name);
 
@@ -55,11 +73,21 @@ export function matches(pattern, name) {
   return new RegExp(`^${parts.join(".*")}$`).test(name);
 }
 
-// The choice for the exact name, else the strictest of those with a * that fit.
+// Claude Code hands the options to hooks in the environment, and leaves out those not set.
+export function isOn(toggle) {
+  return process.env[`CLAUDE_PLUGIN_OPTION_${toggle.toUpperCase()}`] === "true";
+}
+
+// The choice for the exact name, else the strictest of those with a * that fit, else what
+// the options of the plugin allow.
 export function decide(choices, name) {
   if (choices.has(name)) return choices.get(name);
   const fitting = [...choices]
     .filter(([pattern]) => pattern.includes("*") && matches(pattern, name))
     .map(([, decision]) => decision);
-  return DECISIONS.find((decision) => fitting.includes(decision));
+  if (fitting.length) return DECISIONS.find((decision) => fitting.includes(decision));
+  const allowed = Object.keys(TOGGLES).some(
+    (toggle) => isOn(toggle) && TOGGLES[toggle].includes(name),
+  );
+  return allowed ? "allow" : undefined;
 }

@@ -1,7 +1,7 @@
 {
   "name": "ha-llm-admin-tools",
   "displayName": "LLM Admin Tools for Home Assistant",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Use LLM Admin Tools of Home Assistant in Claude Code: keeps the list of tools current, and lets you choose per tool whether Claude asks first.",
   "author": { "name": "SoulSolistice" },
   "homepage": "https://github.com/SoulSolistice/ha-llm-admin-tools/tree/main/plugin",
@@ -30,6 +30,30 @@
       "default": 60,
       "min": 0,
       "max": 3600
+    },
+    "allow_updates": {
+      "type": "boolean",
+      "title": "Update entities and devices without asking",
+      "description": "update_entity, update_device and write_registry_item, which changes areas, floors, labels and categories.",
+      "default": false
+    },
+    "allow_edits": {
+      "type": "boolean",
+      "title": "Edit automations, dashboards and helpers without asking",
+      "description": "write_definition, write_dashboard, write_helper and write_computed_helper.",
+      "default": false
+    },
+    "allow_actions": {
+      "type": "boolean",
+      "title": "Run actions without asking",
+      "description": "call_service, for the actions you allowed in Home Assistant.",
+      "default": false
+    },
+    "allow_wide_changes": {
+      "type": "boolean",
+      "title": "Make wide-reaching changes without asking",
+      "description": "recreate_entity_ids, replace_references, write_yaml_file and manage_config_entry. A mistake with these can affect a lot at once.",
+      "default": false
     }
   }
 }
